@@ -54,6 +54,7 @@
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools.WinApp" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <ProjectReference Include="..\SteamStation.Core\SteamStation.Core.csproj" />
+    <ProjectReference Include="..\SteamStation.Windows\SteamStation.Windows.csproj" />
   </ItemGroup>
 
   <!--

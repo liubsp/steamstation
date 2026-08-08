@@ -21,8 +21,9 @@
         <ScrollViewer>
             <StackPanel Padding="20,16" Spacing="6" MaxWidth="620" HorizontalAlignment="Left">
                 <TextBlock x:Name="Heading" Text="General" FontSize="20" FontWeight="SemiBold" />
-                <TextBlock x:Name="Description" Text="SteamStation setup will appear here as providers are implemented." FontSize="13" TextWrapping="Wrap" />
-                <TextBlock Text="Automation is not active yet." Margin="0,8,0,0" FontSize="12" Opacity="0.65" />
+                <TextBlock x:Name="Description" FontSize="13" TextWrapping="Wrap" Opacity="0.75" />
+                <StackPanel x:Name="FormPanel" Spacing="8" Margin="0,8,0,0" />
+                <TextBlock x:Name="StatusText" FontSize="12" TextWrapping="Wrap" Opacity="0.7" Margin="0,6,0,0" />
             </StackPanel>
         </ScrollViewer>
     </NavigationView>

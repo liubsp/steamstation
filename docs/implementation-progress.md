@@ -108,6 +108,26 @@ Independent review:
 - Contained and logged exceptions at the native window-procedure boundary.
 - Corrected one stale enum reference found on re-review.
 
-## Milestones 2-10
+## Milestone 2 - Settings, secrets, and diagnostics foundation
+
+Status: complete; implementation, packaged runtime, automated gates, and independent review pass.
+
+Acceptance evidence:
+
+- Versioned strongly typed settings include General, displays, control, input, timings, preserved extension data, validation, and an explicit v0-to-v1 migration that is persisted.
+- Settings save atomically under LocalAppData; corrupt or invalid documents are moved aside and safe defaults are returned with a visible recovery message.
+- The Home Assistant token is replaced/deleted atomically in a separate DPAPI CurrentUser file and is never stored in settings. UI token status does not decrypt it.
+- Structured JSON-line logs rotate by size/age/count and redact bearer headers, sensitive JSON fields, and credential-bearing URLs.
+- The last-operation journal is atomic and redacted. Diagnostic export produces a redacted ZIP containing settings, journal, logs, and non-sensitive system summary, never the DPAPI file.
+- Compact General, Device control, and Diagnostics pages save settings, manage the protected token, show recovery/last-operation state, and export diagnostics.
+- Import reads only an explicitly selected JSON snapshot, shows a redacted confirmation preview, preserves unknown non-secret data, drops/redacts secret fields, requires display recalibration, and never modifies or executes the source.
+
+Verification evidence:
+
+- Focused Windows integration suite: 21/21 tests pass for round-trip, corruption recovery, persisted migration, DPAPI replacement/deletion, URL validation, redaction, rolling logs, journal/export, and import behavior.
+- Packaged M2 Diagnostics page launched responsively without new runtime errors and exited cleanly.
+- Independent review findings on actual prototype input names, nested/query secret redaction, structural corruption recovery, and complete timing bounds were fixed with regression tests.
+
+## Milestones 3-10
 
 Status: not started. Execute in design order, implement in the coordinator, use independent read-only reviewers, create one local commit after each accepted milestone, and do not push unless explicitly requested.

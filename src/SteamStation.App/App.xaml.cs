@@ -3,6 +3,10 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.Windows.AppLifecycle;
 using SteamStation.Core;
+using SteamStation.Core.Configuration;
+using SteamStation.Core.Diagnostics;
+using SteamStation.Windows.Diagnostics;
+using SteamStation.Windows.Storage;
 using WinRT.Interop;
 
 namespace SteamStation.App;
@@ -16,13 +20,21 @@ public partial class App : Application, IDisposable
     private DispatcherQueue? _dispatcher;
     private bool _disposed;
 
+    internal IServiceProvider Services => _services;
+    internal IntPtr WindowHandle => _window is null ? IntPtr.Zero : WindowNative.GetWindowHandle(_window);
+
     public App()
     {
         InitializeComponent();
         _services = new ServiceCollection()
             .AddSingleton<ApplicationLifetime>()
             .AddSingleton<TrayStateController>()
-            .AddSingleton<IAppLogger, JsonLineAppLogger>()
+            .AddSingleton<LocalAppDataPaths>()
+            .AddSingleton<ISettingsStore, AtomicJsonSettingsStore>()
+            .AddSingleton<ISecretStore, DpapiSecretStore>()
+            .AddSingleton<ITransitionJournalStore, TransitionJournalStore>()
+            .AddSingleton<IDiagnosticExporter, DiagnosticExporter>()
+            .AddSingleton<IAppLogger, RollingJsonLineLogger>()
             .BuildServiceProvider();
         UnhandledException += OnUnhandledException;
         TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
@@ -62,7 +74,7 @@ public partial class App : Application, IDisposable
 
     private void OnActivated(object? sender, AppActivationArguments args)
     {
-        string arguments = args.Data is Windows.ApplicationModel.Activation.ILaunchActivatedEventArgs launch ? launch.Arguments : string.Empty;
+        string arguments = args.Data is global::Windows.ApplicationModel.Activation.ILaunchActivatedEventArgs launch ? launch.Arguments : string.Empty;
         _dispatcher?.TryEnqueue(() =>
             Dispatch(ActivationCommandRouter.Route(arguments).Command));
     }
