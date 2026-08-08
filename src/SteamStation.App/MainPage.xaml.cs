@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using SteamStation.Core.Configuration;
 using SteamStation.Core.Diagnostics;
+using SteamStation.Core.Providers;
 using SteamStation.Windows.Migration;
 using global::Windows.Storage;
 using global::Windows.Storage.Pickers;
@@ -16,6 +17,8 @@ public sealed partial class MainPage : Page
     private readonly ISecretStore _secretStore;
     private readonly IDiagnosticExporter _diagnosticExporter;
     private readonly ITransitionJournalStore _transitionJournal;
+    private readonly IControlProviderService _controlProvider;
+    private readonly ProviderCatalog _providerCatalog;
     private AppSettings _settings = new();
 
     public MainPage()
@@ -26,6 +29,8 @@ public sealed partial class MainPage : Page
         _secretStore = services.GetRequiredService<ISecretStore>();
         _diagnosticExporter = services.GetRequiredService<IDiagnosticExporter>();
         _transitionJournal = services.GetRequiredService<ITransitionJournalStore>();
+        _controlProvider = services.GetRequiredService<IControlProviderService>();
+        _providerCatalog = services.GetRequiredService<ProviderCatalog>();
         Loaded += OnLoaded;
         Navigation.SelectedItem = Navigation.MenuItems[0];
     }
@@ -61,7 +66,7 @@ public sealed partial class MainPage : Page
             case "Devices": ShowDeviceControl(); break;
             case "Diagnostics": ShowDiagnostics(); break;
             case "Displays": ShowPlaceholder("Display calibration and quality controls arrive with the Windows display provider."); break;
-            case "Input": ShowPlaceholder("Compatible input strategies appear after a control provider and device are selected."); break;
+            case "Input": ShowInputProviders(); break;
         }
     }
 
@@ -123,10 +128,58 @@ public sealed partial class MainPage : Page
         FormPanel.Children.Add(url);
         FormPanel.Children.Add(allowCertificate);
         FormPanel.Children.Add(token);
-        FormPanel.Children.Add(Row(save, delete));
+        var choices = new ComboBox { Header = "TV or power controller", Width = 360, HorizontalAlignment = HorizontalAlignment.Left, PlaceholderText = "Discover or enter an entity ID" };
+        choices.IsEditable = true;
+        choices.Text = _settings.Control.PowerEntityId ?? string.Empty;
+        var test = new Button { Content = "Test connection", HorizontalAlignment = HorizontalAlignment.Left };
+        var discover = new Button { Content = "Discover", HorizontalAlignment = HorizontalAlignment.Left };
+        var testDevice = new Button { Content = "Test selected", HorizontalAlignment = HorizontalAlignment.Left };
+        test.Click += async (_, _) =>
+        {
+            await SaveConnectionAsync(url, allowCertificate, token);
+            ProviderTestResult result = await _controlProvider.TestAsync(CancellationToken.None);
+            SetStatus(result.Message);
+        };
+        discover.Click += async (_, _) =>
+        {
+            await SaveConnectionAsync(url, allowCertificate, token);
+            IReadOnlyList<EntitySuggestion> suggestions = await _controlProvider.DiscoverAsync(CancellationToken.None);
+            choices.Items.Clear();
+            foreach (EntitySuggestion item in suggestions) choices.Items.Add(new ComboBoxItem { Content = item.Entity.FriendlyName ?? item.Entity.EntityId, Tag = item.Entity.EntityId });
+            SetStatus(suggestions.Count == 0 ? "No compatible TV controllers found. You can enter an entity ID manually." : "Select a recommendation or enter an entity ID to override it.");
+        };
+        testDevice.Click += async (_, _) =>
+        {
+            string entityId = choices.SelectedItem is ComboBoxItem selected && selected.Tag is string id ? id : choices.Text.Trim();
+            if (string.IsNullOrWhiteSpace(entityId)) { SetStatus("Select or enter an entity ID first."); return; }
+            _settings = _settings with { Control = _settings.Control with { PowerEntityId = entityId, StateEntityId = entityId } };
+            await _settingsStore.SaveAsync(_settings);
+            ProviderTestResult result = await _controlProvider.TestEntityAsync(entityId, CancellationToken.None);
+            SetStatus(result.Message);
+        };
+        FormPanel.Children.Add(choices);
+        FormPanel.Children.Add(Row(save, delete, test, discover, testDevice));
         _ = UpdateTokenStatusAsync();
     }
 
+    private async Task SaveConnectionAsync(TextBox url, CheckBox allowCertificate, PasswordBox token)
+    {
+        _settings = _settings with { Control = _settings.Control with { BaseUrl = url.Text.Trim(), AllowUntrustedCertificate = allowCertificate.IsChecked == true } };
+        await _settingsStore.SaveAsync(_settings);
+        if (!string.IsNullOrWhiteSpace(token.Password))
+        {
+            await _secretStore.SetHomeAssistantTokenAsync(token.Password);
+            token.Password = string.Empty;
+        }
+    }
+
+    private void ShowInputProviders()
+    {
+        Description.Text = "Only input providers compatible with the installed Home Assistant transport are shown.";
+        foreach (ProviderDescriptor provider in _providerCatalog.Compatible(ProviderCapabilities.CanSelectSource).Concat(_providerCatalog.Compatible(ProviderCapabilities.CanRunScript)))
+            FormPanel.Children.Add(new RadioButton { Content = provider.DisplayName, GroupName = "InputProvider", IsEnabled = false });
+        SetStatus("Choose and test an input after device discovery.");
+    }
     private void ShowDiagnostics()
     {
         Description.Text = "Application running. Automation is not configured. Redacted logs, last operation, and support export.";

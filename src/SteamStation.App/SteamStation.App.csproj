@@ -55,6 +55,7 @@
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <ProjectReference Include="..\SteamStation.Core\SteamStation.Core.csproj" />
     <ProjectReference Include="..\SteamStation.Windows\SteamStation.Windows.csproj" />
+    <ProjectReference Include="..\SteamStation.HomeAssistant\SteamStation.HomeAssistant.csproj" />
   </ItemGroup>
 
   <!--

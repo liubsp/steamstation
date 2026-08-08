@@ -5,6 +5,9 @@ using Microsoft.Windows.AppLifecycle;
 using SteamStation.Core;
 using SteamStation.Core.Configuration;
 using SteamStation.Core.Diagnostics;
+using SteamStation.Core.Providers;
+using SteamStation.HomeAssistant;
+using SteamStation.HomeAssistant.Providers;
 using SteamStation.Windows.Diagnostics;
 using SteamStation.Windows.Storage;
 using WinRT.Interop;
@@ -35,6 +38,8 @@ public partial class App : Application, IDisposable
             .AddSingleton<ITransitionJournalStore, TransitionJournalStore>()
             .AddSingleton<IDiagnosticExporter, DiagnosticExporter>()
             .AddSingleton<IAppLogger, RollingJsonLineLogger>()
+            .AddSingleton<IControlProviderService, HomeAssistantControlProviderService>()
+            .AddSingleton(new ProviderCatalog(HomeAssistantProviderDescriptors.All))
             .BuildServiceProvider();
         UnhandledException += OnUnhandledException;
         TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;

@@ -128,6 +128,25 @@ Verification evidence:
 - Packaged M2 Diagnostics page launched responsively without new runtime errors and exited cleanly.
 - Independent review findings on actual prototype input names, nested/query secret redaction, structural corruption recovery, and complete timing bounds were fixed with regression tests.
 
-## Milestones 3-10
+## Milestone 3 - Provider framework and initial Home Assistant providers
 
-Status: not started. Execute in design order, implement in the coordinator, use independent read-only reviewers, create one local commit after each accepted milestone, and do not push unless explicitly requested.
+Status: complete; implementation, all gates, and independent review pass.
+
+Acceptance evidence:
+
+- Provider descriptors, versioned settings, capability matching, validation/test results, and an implemented-only catalog are in Core.
+- The Home Assistant transport scopes optional untrusted TLS to the configured host, obtains the DPAPI token per request, sends bearer auth, and enforces cancellation-aware timeouts.
+- API health, state/entity discovery, capability inference, deterministic recommendation ranking, and user override-ready results are implemented without assuming both remote and media-player entities.
+- Home Assistant power on/off and continuously settled off/standby verification are implemented; unavailable/transient states never count as success.
+- Home Assistant source selection and script input providers send typed service calls.
+- The compact Device control page exposes only Home Assistant, supports connection test/discovery, and shows only installed compatible input choices.
+
+Verification evidence:
+
+- Home Assistant focused suite: 13/13 tests pass for auth, failure, timeout, TLS host boundary, missing entity types, ranking/catalog, transient and unavailable states, and source/script calls.
+- No display action is connected to provider test or discovery.
+- Review corrections add verified power-on stability, advertised-feature filtering, selectable/manual entity override with persistence, read-only entity testing, and descriptor-service UI boundaries.
+
+## Milestones 4-10
+
+Status: not started. Continue batched implementation with one review/gate/commit cycle per milestone; do not push.
