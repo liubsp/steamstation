@@ -13,7 +13,7 @@ public sealed partial class MainWindow : Window
     {
         _lifetime = lifetime;
         InitializeComponent();
-        AppWindow.Resize(new global::Windows.Graphics.SizeInt32(780, 520));
+        AppWindow.Resize(new global::Windows.Graphics.SizeInt32(920, 820));
         AppWindow.SetIcon("Assets/AppIcon.ico");
         AppWindow.Closing += OnClosing;
         RootFrame.Navigate(typeof(MainPage));

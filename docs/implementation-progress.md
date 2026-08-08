@@ -147,6 +147,41 @@ Verification evidence:
 - No display action is connected to provider test or discovery.
 - Review corrections add verified power-on stability, advertised-feature filtering, selectable/manual entity override with persistence, read-only entity testing, and descriptor-service UI boundaries.
 
-## Milestones 4-10
+## Milestone 4 - Steam detection
 
-Status: not started. Continue batched implementation with one review/gate/commit cycle per milestone; do not push.
+Status: complete. Pure multi-signal classification, lifecycle-safe WinEvent observation, periodic reconciliation, configurable debounce, Diagnostics state, runtime enable/disable, pause preservation, missed-event/crash/cancellation tests, and clean hook disposal are implemented. Focused suite: 10/10.
+
+## Milestone 5 - Display subsystem
+
+Status: complete. QueryDisplayConfig enumerates stable monitor paths, calibration accepts exactly two connected screens, and switching activates one exact calibrated path. Current mode/HDR are queried; reported modes drive the UI. The minimum floor and independent preserve-width, preserve-height, preserve-refresh, and preserve-HDR safeguards select only compatible modes and verify settled results. Every topology change snapshots and restores exact per-screen resolution, refresh, and HDR. Pointer parking is target-relative and Win+P recovery is documented.
+
+Live evidence: a SteamStation-only target/desktop cycle passed. The strengthened regression compared desktop width, height, refresh, and HDR before/after and restored them exactly. An initial test exposed Windows restoring 60 Hz; the user corrected it manually, snapshot restoration was implemented, and the repeated test passed without recurrence.
+
+## Milestone 6 - Input providers
+
+Status: complete. No-change, Home Assistant source/script, generic Google/Android remote keys, and named TCL Google TV providers are capability-registered. Invalid/empty settings cannot test successfully; persistence follows successful testing or explicit untested acceptance. TCL sends HOME, waits, sends F3, waits for the overlay, sends exactly `3 + (HDMI N - 1)` rights, then confirm. Provider/order/formula tests pass.
+
+## Milestone 7 - End-to-end coordinator
+
+Status: complete. New intent cancels older intent while a semaphore prevents overlap. Every request builds an immutable provider graph from current settings. Enter composes verified power, input, exact display, granular quality, and pointer stages; attempted power is compensated on failure. Leave restores the desktop before three bounded settled-off attempts. Return to desktop works without Home Assistant configuration. Transition journal, tray state, errors, compensation, reversal, retry, and ordering tests pass.
+
+## Milestone 8 - Setup and startup
+
+Status: complete. Compact navigation provides ordered Device control, Displays, Input selection, and General completion summary. Automatic monitoring is blocked until required setup is complete. Packaged StartupTask declaration, enable/disable state, Task Manager/policy explanations, startup tray-only activation, keyboard-native controls, compact scaling, and theme-aware WinUI resources are implemented.
+
+## Milestone 9 - Package and release candidate
+
+Status: complete. Single-project x64 self-contained MSIX publishing, package identity/version/assets, StartupTask, CI restore/format/test/package/checksum/artifact flow, consent-based current-user development install helper, installation/recovery guidance, and release notes are present. The optional runtime crash helper is excluded: package inspection finds exactly `SteamStation.exe`. Development signing subject matches the manifest; the ignored private key is never committed.
+
+## Milestone 10 - Cutover
+
+Status: complete for repository scope. Runtime source has no prototype script/process/reference, repository verification enforces one executable project, and SteamStation invokes direct Windows APIs. No prototype command was executed. Script-launch cutover and movement of superseded scripts remain intentionally outside the SteamStation directory and require explicit separate user action; no parent-repository file was changed.
+
+## Consolidated verification and review
+
+- Release suites: 113/113 pass (Core 65, Windows 24, Home Assistant 13, Steam 10, toolchain 1).
+- Format verification and repository one-executable/no-prototype invariant pass.
+- Release MSIX builds self-contained; archive inspection reports exactly one executable.
+- Live display inventory found exactly two connected stable monitor identities; a bounded target/desktop cycle and exact quality restore passed.
+- Initial independent final review reported display identity/quality/HDR, recovery, freshness, timing, validation, pause, formatting, and packaging gaps. The implementation was corrected and a focused read-only re-review was requested.
+- Prototype functionality remains accepted from the user as baseline; prototype commands were not repeated.

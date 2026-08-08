@@ -4,12 +4,18 @@ using Microsoft.UI.Xaml;
 using Microsoft.Windows.AppLifecycle;
 using SteamStation.Core;
 using SteamStation.Core.Configuration;
+using SteamStation.Core.Automation;
 using SteamStation.Core.Diagnostics;
 using SteamStation.Core.Providers;
 using SteamStation.HomeAssistant;
 using SteamStation.HomeAssistant.Providers;
+using SteamStation.Core.Triggers;
+using SteamStation.Triggers.Steam;
 using SteamStation.Windows.Diagnostics;
 using SteamStation.Windows.Storage;
+using SteamStation.Windows.Displays;
+using SteamStation.GoogleTv;
+using SteamStation.Tcl;
 using WinRT.Interop;
 
 namespace SteamStation.App;
@@ -22,6 +28,9 @@ public partial class App : Application, IDisposable
     private TrayIconService? _tray;
     private DispatcherQueue? _dispatcher;
     private bool _disposed;
+    private Task? _steamMonitorTask;
+    private CancellationTokenSource? _steamMonitorCancellation;
+    private readonly SemaphoreSlim _steamMonitorGate = new(1, 1);
 
     internal IServiceProvider Services => _services;
     internal IntPtr WindowHandle => _window is null ? IntPtr.Zero : WindowNative.GetWindowHandle(_window);
@@ -39,7 +48,12 @@ public partial class App : Application, IDisposable
             .AddSingleton<IDiagnosticExporter, DiagnosticExporter>()
             .AddSingleton<IAppLogger, RollingJsonLineLogger>()
             .AddSingleton<IControlProviderService, HomeAssistantControlProviderService>()
-            .AddSingleton(new ProviderCatalog(HomeAssistantProviderDescriptors.All))
+            .AddSingleton(new ProviderCatalog(HomeAssistantProviderDescriptors.All.Concat([GoogleTvInputProvider.Descriptor, TclGoogleTvInputProvider.Descriptor, new ProviderDescriptor("none", "No input change", 1, ProviderCapabilities.None)])))
+            .AddSingleton<SteamMonitorStatus>()
+            .AddSingleton<IDisplayController, WindowsDisplayController>()
+            .AddSingleton<AppAutomationNotifier>()
+            .AddSingleton<IAutomationNotifier>(services => services.GetRequiredService<AppAutomationNotifier>())
+            .AddSingleton<AutomationService>()
             .BuildServiceProvider();
         UnhandledException += OnUnhandledException;
         TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
@@ -65,8 +79,11 @@ public partial class App : Application, IDisposable
             _tray = new TrayIconService(WindowNative.GetWindowHandle(_window), Dispatch, logger);
             _tray.Start();
             logger.Info("ApplicationStarted");
+            AppSettings settings = await _services.GetRequiredService<ISettingsStore>().LoadAsync();
+            await SetSteamMonitoringAsync(settings.General.MonitorSteamAutomatically);
 
-            ActivationRequest request = ActivationCommandRouter.Route(args.Arguments);
+            bool startupActivation = AppInstance.GetCurrent().GetActivatedEventArgs().Kind == ExtendedActivationKind.StartupTask;
+            ActivationRequest request = startupActivation ? new(ApplicationCommand.OpenSettings, StartInTray: true) : ActivationCommandRouter.Route(args.Arguments);
             if (!request.StartInTray)
                 Dispatch(request.Command);
         }
@@ -84,6 +101,47 @@ public partial class App : Application, IDisposable
             Dispatch(ActivationCommandRouter.Route(arguments).Command));
     }
 
+    internal async Task SetSteamMonitoringAsync(bool enabled)
+    {
+        await _steamMonitorGate.WaitAsync();
+        try
+        {
+            if (enabled && (_steamMonitorTask is null || _steamMonitorTask.IsCompleted))
+            {
+                AppSettings settings = await _services.GetRequiredService<ISettingsStore>().LoadAsync();
+                _steamMonitorCancellation = CancellationTokenSource.CreateLinkedTokenSource(_services.GetRequiredService<ApplicationLifetime>().Stopping);
+                var monitor = new SteamWindowMonitor(_services.GetRequiredService<SteamMonitorStatus>(), TimeSpan.FromMilliseconds(settings.General.EnterDebounceMilliseconds), TimeSpan.FromMilliseconds(settings.General.ExitDebounceMilliseconds));
+                _steamMonitorTask = MonitorSteamAsync(monitor, _steamMonitorCancellation.Token);
+            }
+            else if (!enabled && _steamMonitorCancellation is not null)
+            {
+                _steamMonitorCancellation.Cancel();
+                if (_steamMonitorTask is not null) await _steamMonitorTask;
+                _steamMonitorCancellation.Dispose();
+                _steamMonitorCancellation = null;
+                _steamMonitorTask = null;
+            }
+        }
+        finally { _steamMonitorGate.Release(); }
+    }
+    private async Task MonitorSteamAsync(SteamWindowMonitor monitor, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await foreach (TriggerStateChanged change in monitor.WatchAsync(cancellationToken))
+            {
+                _dispatcher?.TryEnqueue(() =>
+                {
+                    ApplicationVisualState detected = change.State == TriggerStableState.Active ? ApplicationVisualState.TargetActive : ApplicationVisualState.Desktop;
+                    ApplicationVisualState state = _services.GetRequiredService<TrayStateController>().Set(detected);
+                    _tray?.Update(state, state == ApplicationVisualState.Paused ? "Automatic switching paused" : change.State == TriggerStableState.Active ? "Steam Big Picture active" : "Steam Big Picture inactive");
+                    if (state != ApplicationVisualState.Paused) _ = RunAutomationAsync(change.State == TriggerStableState.Active ? StationMode.Target : StationMode.Desktop);
+                });
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+        catch (Exception exception) { _services.GetRequiredService<IAppLogger>().LogError("SteamMonitorFailed", exception); }
+    }
     private void Dispatch(ApplicationCommand command)
     {
         if (_window is null || _tray is null) return;
@@ -100,10 +158,13 @@ public partial class App : Application, IDisposable
                 _tray.Update(state, state == ApplicationVisualState.Paused
                     ? "Automatic switching paused"
                     : "Automatic switching resumed");
+                if (state != ApplicationVisualState.Paused) _ = ReconcileAfterResumeAsync();
                 break;
             case ApplicationCommand.EnterTarget:
+                _ = RunAutomationAsync(StationMode.Target);
+                break;
             case ApplicationCommand.ReturnToDesktop:
-                _tray.Update(_services.GetRequiredService<TrayStateController>().Set(ApplicationVisualState.Desktop), "Automation is not configured yet");
+                _ = RunAutomationAsync(StationMode.Desktop);
                 break;
             case ApplicationCommand.Exit:
                 _ = ShutdownAsync();
@@ -111,9 +172,26 @@ public partial class App : Application, IDisposable
         }
     }
 
+    private async Task ReconcileAfterResumeAsync()
+    {
+        AppSettings settings = await _services.GetRequiredService<ISettingsStore>().LoadAsync();
+        if (!settings.General.MonitorSteamAutomatically) return;
+        bool stable = _services.GetRequiredService<SteamMonitorStatus>().Snapshot.Stable;
+        await RunAutomationAsync(stable ? StationMode.Target : StationMode.Desktop);
+    }
+
+    private async Task RunAutomationAsync(StationMode mode)
+    {
+        _tray?.Update(_services.GetRequiredService<TrayStateController>().Set(ApplicationVisualState.Transition), mode == StationMode.Target ? "Entering play mode" : "Returning to desktop");
+        TransitionResult result = await _services.GetRequiredService<AutomationService>().RequestAsync(mode);
+        ApplicationVisualState state = result.Success ? mode == StationMode.Target ? ApplicationVisualState.TargetActive : ApplicationVisualState.Desktop : ApplicationVisualState.Error;
+        _tray?.Update(_services.GetRequiredService<TrayStateController>().Set(state), result.Message);
+    }
+
     private async Task ShutdownAsync()
     {
         ApplicationLifetime lifetime = _services.GetRequiredService<ApplicationLifetime>();
+        await SetSteamMonitoringAsync(false);
         await lifetime.StopAsync(_ => Task.CompletedTask);
         _tray?.Dispose();
         if (_window is not null)
@@ -144,6 +222,8 @@ public partial class App : Application, IDisposable
         if (_disposed) return;
         _disposed = true;
         _tray?.Dispose();
+        _steamMonitorCancellation?.Dispose();
+        _steamMonitorGate.Dispose();
         _services.Dispose();
         GC.SuppressFinalize(this);
     }

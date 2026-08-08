@@ -21,6 +21,7 @@ public sealed record GeneralSettings
     public bool MonitorSteamAutomatically { get; init; }
     public bool StartAutomaticallyWhenSignedIn { get; init; }
     public bool ShowNotifications { get; init; } = true;
+    public bool SetupCompleted { get; init; }
     public int EnterDebounceMilliseconds { get; init; } = 2000;
     public int ExitDebounceMilliseconds { get; init; } = 3000;
 }
@@ -36,6 +37,10 @@ public sealed record DisplaySettings
     public int MinimumHeight { get; init; } = 2160;
     public int MinimumRefreshRate { get; init; } = 120;
     public bool RequireHdrWhenAvailable { get; init; } = true;
+    public bool NeverLowerWidth { get; init; } = true;
+    public bool NeverLowerHeight { get; init; } = true;
+    public bool NeverLowerRefreshRate { get; init; } = true;
+    public bool NeverDisableHdr { get; init; } = true;
 }
 
 public sealed record ControlSettings

@@ -5,7 +5,7 @@
     <NavigationView
         x:Name="Navigation"
         PaneDisplayMode="Left"
-        OpenPaneLength="172"
+        OpenPaneLength="164"
         IsPaneOpen="True"
         IsPaneToggleButtonVisible="False"
         IsBackButtonVisible="Collapsed"
@@ -19,7 +19,7 @@
             <NavigationViewItem Content="Diagnostics" Tag="Diagnostics" />
         </NavigationView.MenuItems>
         <ScrollViewer>
-            <StackPanel Padding="20,16" Spacing="6" MaxWidth="620" HorizontalAlignment="Left">
+            <StackPanel Padding="20,16" Spacing="6" MaxWidth="700" HorizontalAlignment="Left">
                 <TextBlock x:Name="Heading" Text="General" FontSize="20" FontWeight="SemiBold" />
                 <TextBlock x:Name="Description" FontSize="13" TextWrapping="Wrap" Opacity="0.75" />
                 <StackPanel x:Name="FormPanel" Spacing="8" Margin="0,8,0,0" />

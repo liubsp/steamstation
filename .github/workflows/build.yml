@@ -1,0 +1,28 @@
+name: build
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  windows-x64:
+    runs-on: windows-2025
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet restore SteamStation.sln
+      - run: dotnet format SteamStation.sln --no-restore --verify-no-changes
+      - run: dotnet test SteamStation.sln -c Release --no-restore
+      - run: pwsh -NoProfile -File scripts/Verify-Repository.ps1
+      - run: dotnet publish src/SteamStation.App/SteamStation.App.csproj -c Release -p:Platform=x64 --no-restore
+      - run: Get-ChildItem -Recurse src/SteamStation.App/AppPackages -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $($_.Path)" } | Set-Content checksums.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SteamStation-windows-x64
+          path: |
+            src/SteamStation.App/AppPackages/**
+            checksums.txt
+          if-no-files-found: error

@@ -9,5 +9,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\SteamStation.Core\SteamStation.Core.csproj" />
+    <ProjectReference Include="..\SteamStation.GoogleTv\SteamStation.GoogleTv.csproj" />
   </ItemGroup>
 </Project>

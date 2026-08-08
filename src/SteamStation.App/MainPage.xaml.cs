@@ -2,11 +2,15 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using SteamStation.Core.Configuration;
+using SteamStation.Core.Automation;
 using SteamStation.Core.Diagnostics;
 using SteamStation.Core.Providers;
 using SteamStation.Windows.Migration;
+using SteamStation.Triggers.Steam;
 using global::Windows.Storage;
 using global::Windows.Storage.Pickers;
+using global::Windows.ApplicationModel;
+using global::Windows.System;
 using WinRT.Interop;
 
 namespace SteamStation.App;
@@ -19,6 +23,10 @@ public sealed partial class MainPage : Page
     private readonly ITransitionJournalStore _transitionJournal;
     private readonly IControlProviderService _controlProvider;
     private readonly ProviderCatalog _providerCatalog;
+    private readonly SteamMonitorStatus _steamStatus;
+    private readonly IDisplayController _displays;
+    private readonly AutomationService _automation;
+    private readonly AppAutomationNotifier _automationNotifier;
     private AppSettings _settings = new();
 
     public MainPage()
@@ -31,6 +39,10 @@ public sealed partial class MainPage : Page
         _transitionJournal = services.GetRequiredService<ITransitionJournalStore>();
         _controlProvider = services.GetRequiredService<IControlProviderService>();
         _providerCatalog = services.GetRequiredService<ProviderCatalog>();
+        _steamStatus = services.GetRequiredService<SteamMonitorStatus>();
+        _displays = services.GetRequiredService<IDisplayController>();
+        _automation = services.GetRequiredService<AutomationService>();
+        _automationNotifier = services.GetRequiredService<AppAutomationNotifier>();
         Loaded += OnLoaded;
         Navigation.SelectedItem = Navigation.MenuItems[0];
     }
@@ -40,7 +52,8 @@ public sealed partial class MainPage : Page
     private async void OnLoaded(object sender, RoutedEventArgs args)
     {
         _settings = await _settingsStore.LoadAsync();
-        Show((Navigation.SelectedItem as NavigationViewItem)?.Tag as string ?? "General");
+        if (!_settings.General.SetupCompleted) Select("Devices");
+        else Show((Navigation.SelectedItem as NavigationViewItem)?.Tag as string ?? "General");
         if (_settingsStore.LastRecoveryMessage is not null) SetStatus(_settingsStore.LastRecoveryMessage);
     }
 
@@ -65,40 +78,50 @@ public sealed partial class MainPage : Page
             case "General": ShowGeneral(); break;
             case "Devices": ShowDeviceControl(); break;
             case "Diagnostics": ShowDiagnostics(); break;
-            case "Displays": ShowPlaceholder("Display calibration and quality controls arrive with the Windows display provider."); break;
+            case "Displays": _ = ShowDisplaysAsync(); break;
             case "Input": ShowInputProviders(); break;
         }
     }
 
     private void ShowGeneral()
     {
-        Description.Text = "Core behavior and migration. Changes are stored per user.";
+        string[] setupIssues = GetSetupIssues(_settings);
+        Description.Text = setupIssues.Length == 0 ? "Setup complete. Changes are stored per user." : "Setup: " + string.Join(" • ", setupIssues);
         var monitor = new CheckBox { Content = "Monitor Steam Big Picture automatically", IsChecked = _settings.General.MonitorSteamAutomatically };
         var notifications = new CheckBox { Content = "Show transition and error notifications", IsChecked = _settings.General.ShowNotifications };
+        var startup = new CheckBox { Content = "Start when I sign in", IsChecked = false };
+        _ = LoadStartupStateAsync(startup);
         var enterDebounce = NumberField("Enter debounce (ms)", _settings.General.EnterDebounceMilliseconds);
         var exitDebounce = NumberField("Exit debounce (ms)", _settings.General.ExitDebounceMilliseconds);
         var save = new Button { Content = "Save", HorizontalAlignment = HorizontalAlignment.Left };
+        var startupSettings = new Button { Content = "Windows Startup apps", HorizontalAlignment = HorizontalAlignment.Left };
+        startupSettings.Click += async (_, _) => await Launcher.LaunchUriAsync(new Uri("ms-settings:startupapps"));
         save.Click += async (_, _) =>
         {
+            if (monitor.IsChecked == true && GetSetupIssues(_settings).Length > 0) { SetStatus("Finish Device control, Displays, and Input selection before enabling automatic switching."); return; }
             _settings = _settings with
             {
                 General = _settings.General with
                 {
                     MonitorSteamAutomatically = monitor.IsChecked == true,
                     ShowNotifications = notifications.IsChecked == true,
+                    StartAutomaticallyWhenSignedIn = startup.IsChecked == true,
                     EnterDebounceMilliseconds = (int)enterDebounce.Value,
                     ExitDebounceMilliseconds = (int)exitDebounce.Value,
                 },
             };
             await SaveSettingsAsync("Settings saved.");
+            if (!await SetStartupStateAsync(startup.IsChecked == true)) SetStatus("Windows did not accept the startup change. Open Windows Startup apps for details.");
+            await ((App)Application.Current).SetSteamMonitoringAsync(monitor.IsChecked == true);
         };
         var import = new Button { Content = "Import snapshot...", HorizontalAlignment = HorizontalAlignment.Left };
         import.Click += ImportSnapshotAsync;
         FormPanel.Children.Add(monitor);
         FormPanel.Children.Add(notifications);
+        FormPanel.Children.Add(startup);
         FormPanel.Children.Add(enterDebounce);
         FormPanel.Children.Add(exitDebounce);
-        FormPanel.Children.Add(Row(save, import));
+        FormPanel.Children.Add(Row(save, import, startupSettings));
     }
 
     private void ShowDeviceControl()
@@ -158,7 +181,9 @@ public sealed partial class MainPage : Page
             SetStatus(result.Message);
         };
         FormPanel.Children.Add(choices);
-        FormPanel.Children.Add(Row(save, delete, test, discover, testDevice));
+        FormPanel.Children.Add(Row(save, delete, test));
+        FormPanel.Children.Add(Row(discover, testDevice));
+        if (!_settings.General.SetupCompleted) { var next = new Button { Content = "Continue to Displays" }; next.Click += (_, _) => Select("Displays"); FormPanel.Children.Add(next); }
         _ = UpdateTokenStatusAsync();
     }
 
@@ -175,29 +200,128 @@ public sealed partial class MainPage : Page
 
     private void ShowInputProviders()
     {
-        Description.Text = "Only input providers compatible with the installed Home Assistant transport are shown.";
-        foreach (ProviderDescriptor provider in _providerCatalog.Compatible(ProviderCapabilities.CanSelectSource).Concat(_providerCatalog.Compatible(ProviderCapabilities.CanRunScript)))
-            FormPanel.Children.Add(new RadioButton { Content = provider.DisplayName, GroupName = "InputProvider", IsEnabled = false });
-        SetStatus("Choose and test an input after device discovery.");
+        Description.Text = "Choose how the TV changes input. A choice is stored only after a successful test, unless you explicitly accept it untested.";
+        var provider = new ComboBox { Header = "Method", Width = 320, HorizontalAlignment = HorizontalAlignment.Left };
+        ProviderDescriptor[] choices = _providerCatalog.Compatible(ProviderCapabilities.CanSelectSource).Concat(_providerCatalog.Compatible(ProviderCapabilities.CanRunScript)).Concat(_providerCatalog.Compatible(ProviderCapabilities.CanSendRemoteKeys)).Append(_providerCatalog.Find("none")!).DistinctBy(item => item.Id).ToArray();
+        foreach (ProviderDescriptor choice in choices) provider.Items.Add(new ComboBoxItem { Content = choice.DisplayName, Tag = choice.Id });
+        provider.SelectedItem = provider.Items.OfType<ComboBoxItem>().FirstOrDefault(item => Equals(item.Tag, _settings.Input.ProviderId)) ?? provider.Items[0];
+        var entity = new TextBox { Header = "Entity ID", Text = _settings.Input.RemoteEntityId ?? _settings.Input.SourceEntityId ?? string.Empty, Width = 320, HorizontalAlignment = HorizontalAlignment.Left };
+        var value = new TextBox { Header = "Source, script, or comma-separated remote keys", Text = _settings.Input.SourceName ?? _settings.Input.ScriptService ?? _settings.Input.RemoteCommand ?? string.Empty, Width = 420, HorizontalAlignment = HorizontalAlignment.Left };
+        var hdmi = NumberField("HDMI number", _settings.Input.TclHdmiNumber); hdmi.Minimum = 1; hdmi.Maximum = 4; hdmi.SmallChange = 1;
+        void UpdateInputFields()
+        {
+            string id = ((provider.SelectedItem as ComboBoxItem)?.Tag as string) ?? "none";
+            entity.Visibility = id is "home-assistant-source" or "google-tv-remote" or "tcl-google-tv" ? Visibility.Visible : Visibility.Collapsed;
+            value.Visibility = id is "home-assistant-source" or "home-assistant-script" or "google-tv-remote" ? Visibility.Visible : Visibility.Collapsed;
+            hdmi.Visibility = id == "tcl-google-tv" ? Visibility.Visible : Visibility.Collapsed;
+            entity.Header = id == "home-assistant-source" ? "Media player entity" : "Remote entity";
+            value.Header = id switch { "home-assistant-source" => "Source name", "home-assistant-script" => "Script service", "google-tv-remote" => "Comma-separated remote keys", _ => string.Empty };
+        }
+        provider.SelectionChanged += (_, _) => UpdateInputFields(); UpdateInputFields();
+        var accept = new CheckBox { Content = "Save without testing (I accept it may not work)" };
+        var test = new Button { Content = "Test and save", HorizontalAlignment = HorizontalAlignment.Left };
+        var save = new Button { Content = "Save untested", HorizontalAlignment = HorizontalAlignment.Left };
+        AppSettings Candidate() { string id = ((provider.SelectedItem as ComboBoxItem)?.Tag as string) ?? "none"; return _settings with { Input = _settings.Input with { ProviderId = id, RemoteEntityId = entity.Text.Trim(), SourceEntityId = entity.Text.Trim(), SourceName = value.Text.Trim(), ScriptService = value.Text.Trim(), RemoteCommand = value.Text.Trim(), TclHdmiNumber = (int)hdmi.Value } }; }
+        test.Click += async (_, _) => { AppSettings candidate = Candidate(); InputResult result = await _automation.TestInputAsync(candidate); if (result.Success) { _settings = candidate; await SaveSettingsAsync("Input test passed and the choice was saved."); } else SetStatus(result.Error ?? "Input test failed."); };
+        save.Click += async (_, _) => { if (accept.IsChecked != true) { SetStatus("Tick the explicit acceptance box or run the test first."); return; } _settings = Candidate(); await SaveSettingsAsync("Untested input choice saved by explicit acceptance."); };
+        FormPanel.Children.Add(provider); FormPanel.Children.Add(entity); FormPanel.Children.Add(value); FormPanel.Children.Add(hdmi); FormPanel.Children.Add(accept); FormPanel.Children.Add(Row(test, save));
+        if (!_settings.General.SetupCompleted) { var back = new Button { Content = "Back" }; back.Click += (_, _) => Select("Displays"); var finish = new Button { Content = "Finish setup" }; finish.Click += async (_, _) => await CompleteSetupAsync(); FormPanel.Children.Add(Row(back, finish)); }
     }
+    private async Task ShowDisplaysAsync()
+    {
+        Description.Text = "Choose which screen is used at the desk and which is used for play.";
+        IReadOnlyList<DisplayEndpoint> found = await _displays.EnumerateAsync();
+        var desk = new ComboBox { Header = "Desk screen", Width = 320, HorizontalAlignment = HorizontalAlignment.Left };
+        var play = new ComboBox { Header = "Play screen", Width = 320, HorizontalAlignment = HorizontalAlignment.Left };
+        var quality = new ComboBox { Header = "Minimum play quality", Width = 320, HorizontalAlignment = HorizontalAlignment.Left };
+        foreach (DisplayEndpoint display in found) { desk.Items.Add(new ComboBoxItem { Content = display.FriendlyName, Tag = display.StableId }); play.Items.Add(new ComboBoxItem { Content = display.FriendlyName, Tag = display.StableId }); }
+        desk.SelectedItem = desk.Items.OfType<ComboBoxItem>().FirstOrDefault(item => Equals(item.Tag, _settings.Displays.DesktopDisplayId));
+        play.SelectedItem = play.Items.OfType<ComboBoxItem>().FirstOrDefault(item => Equals(item.Tag, _settings.Displays.TargetDisplayId));
+        var hdr = new CheckBox { Content = "Require HDR when the play screen supports it", IsChecked = _settings.Displays.RequireHdrWhenAvailable };
+        var keepWidth = new CheckBox { Content = "Never lower current width", IsChecked = _settings.Displays.NeverLowerWidth };
+        var keepHeight = new CheckBox { Content = "Never lower current height", IsChecked = _settings.Displays.NeverLowerHeight };
+        var keepRefresh = new CheckBox { Content = "Never lower current refresh rate", IsChecked = _settings.Displays.NeverLowerRefreshRate };
+        var keepHdr = new CheckBox { Content = "Never disable current HDR", IsChecked = _settings.Displays.NeverDisableHdr };
+        void RefreshQuality()
+        {
+            quality.Items.Clear(); string? id = (play.SelectedItem as ComboBoxItem)?.Tag as string; DisplayEndpoint? selected = found.SingleOrDefault(item => item.StableId == id);
+            if (selected is null) return;
+            foreach (DisplayQuality mode in selected.Modes.OrderByDescending(item => (long)item.Width * item.Height).ThenByDescending(item => item.RefreshRate)) quality.Items.Add(new ComboBoxItem { Content = $"{mode.Width} x {mode.Height} at {mode.RefreshRate} Hz", Tag = mode });
+            quality.SelectedItem = quality.Items.OfType<ComboBoxItem>().FirstOrDefault(item => item.Tag is DisplayQuality mode && mode.Width == _settings.Displays.MinimumWidth && mode.Height == _settings.Displays.MinimumHeight && mode.RefreshRate == _settings.Displays.MinimumRefreshRate) ?? quality.Items.FirstOrDefault();
+            hdr.IsEnabled = selected.Modes.Any(item => item.Hdr); if (!hdr.IsEnabled) hdr.IsChecked = false;
+        }
+        play.SelectionChanged += (_, _) => RefreshQuality(); RefreshQuality();
+        var save = new Button { Content = "Save calibration", HorizontalAlignment = HorizontalAlignment.Left, IsEnabled = found.Count == 2 };
+        save.Click += async (_, _) =>
+        {
+            string? deskId = (desk.SelectedItem as ComboBoxItem)?.Tag as string; string? playId = (play.SelectedItem as ComboBoxItem)?.Tag as string; DisplayQuality? mode = (quality.SelectedItem as ComboBoxItem)?.Tag as DisplayQuality;
+            if (found.Count != 2 || deskId is null || playId is null || deskId == playId || mode is null) { SetStatus("Choose two different screens and a reported quality option."); return; }
+            _settings = _settings with { Displays = _settings.Displays with { DesktopDisplayId = deskId, TargetDisplayId = playId, CalibrationRequired = false, MinimumWidth = mode.Width, MinimumHeight = mode.Height, MinimumRefreshRate = mode.RefreshRate, RequireHdrWhenAvailable = hdr.IsChecked == true, NeverLowerWidth = keepWidth.IsChecked == true, NeverLowerHeight = keepHeight.IsChecked == true, NeverLowerRefreshRate = keepRefresh.IsChecked == true, NeverDisableHdr = keepHdr.IsChecked == true } };
+            await SaveSettingsAsync("Display calibration saved. Press Win+P if you ever need standard Windows display recovery.");
+        };
+        FormPanel.Children.Add(desk); FormPanel.Children.Add(play); FormPanel.Children.Add(quality); FormPanel.Children.Add(hdr); FormPanel.Children.Add(Row(keepWidth, keepHeight)); FormPanel.Children.Add(Row(keepRefresh, keepHdr)); FormPanel.Children.Add(save);
+        if (found.Count != 2) SetStatus($"Exactly two connected screens are required; found {found.Count}.");
+        if (!_settings.General.SetupCompleted) { var back = new Button { Content = "Back" }; back.Click += (_, _) => Select("Devices"); var next = new Button { Content = "Continue to Input selection" }; next.Click += (_, _) => Select("Input"); FormPanel.Children.Add(Row(back, next)); }
+    }
+
+    private static async Task LoadStartupStateAsync(CheckBox checkBox)
+    {
+        try
+        {
+            StartupTask task = await StartupTask.GetAsync("SteamStationStartup");
+            checkBox.IsChecked = task.State is StartupTaskState.Enabled or StartupTaskState.EnabledByPolicy;
+            if (task.State == StartupTaskState.DisabledByUser) { checkBox.IsEnabled = false; checkBox.Content = "Start when I sign in (disabled in Windows Startup apps)"; }
+            else if (task.State == StartupTaskState.DisabledByPolicy) { checkBox.IsEnabled = false; checkBox.Content = "Start when I sign in (blocked by policy)"; }
+            else if (task.State == StartupTaskState.EnabledByPolicy) { checkBox.IsEnabled = false; checkBox.Content = "Start when I sign in (required by policy)"; }
+        }
+        catch (Exception) { checkBox.IsEnabled = false; checkBox.Content = "Start when I sign in (unavailable for this installation)"; }
+    }
+    private static async Task<bool> SetStartupStateAsync(bool enabled)
+    {
+        try
+        {
+            StartupTask task = await StartupTask.GetAsync("SteamStationStartup");
+            if (enabled && task.State == StartupTaskState.Disabled) return await task.RequestEnableAsync() is StartupTaskState.Enabled or StartupTaskState.EnabledByPolicy;
+            if (!enabled && task.State == StartupTaskState.Enabled) task.Disable();
+            return enabled ? task.State is StartupTaskState.Enabled or StartupTaskState.EnabledByPolicy : task.State is not StartupTaskState.Enabled;
+        }
+        catch (Exception) { return false; }
+    }
+
     private void ShowDiagnostics()
     {
-        Description.Text = "Application running. Automation is not configured. Redacted logs, last operation, and support export.";
+        Description.Text = "Live Steam observation, last transition, redacted logs, and support export.";
         var export = new Button { Content = "Export redacted diagnostics", HorizontalAlignment = HorizontalAlignment.Left };
         export.Click += async (_, _) =>
         {
             string path = await _diagnosticExporter.ExportAsync();
             SetStatus($"Exported to {path}");
         };
-        FormPanel.Children.Add(export);
+        var refresh = new Button { Content = "Refresh subsystem status", HorizontalAlignment = HorizontalAlignment.Left };
+        refresh.Click += async (_, _) => await UpdateSubsystemStatusAsync();
+        FormPanel.Children.Add(Row(export, refresh));
         if (_settingsStore.LastRecoveryMessage is not null) SetStatus(_settingsStore.LastRecoveryMessage);
         else _ = UpdateJournalStatusAsync();
     }
 
+    private async Task UpdateSubsystemStatusAsync()
+    {
+        IReadOnlyList<DisplayEndpoint> displays = await _displays.EnumerateAsync();
+        DisplayEndpoint? active = displays.SingleOrDefault(display => display.Active);
+        ProviderTestResult connection = await _controlProvider.TestAsync(CancellationToken.None);
+        string device = "TV state not configured.";
+        if (!string.IsNullOrWhiteSpace(_settings.Control.PowerEntityId)) device = (await _controlProvider.TestEntityAsync(_settings.Control.PowerEntityId, CancellationToken.None)).Message;
+        string mode = active is not null && active.Modes.Count > 0 && active.Modes[0] is DisplayQuality quality ? $"{quality.Width}x{quality.Height}@{quality.RefreshRate}, HDR {(quality.Hdr ? "on" : "off")}" : "unknown";
+        string timeline = _automationNotifier.History.Count == 0 ? "No transition stages in this session." : string.Join(Environment.NewLine, _automationNotifier.History);
+        SetStatus($"Display: {active?.FriendlyName ?? "unknown"}, {mode}.{Environment.NewLine}Home Assistant: {connection.Message} {device}{Environment.NewLine}{timeline}");
+    }
     private async Task UpdateJournalStatusAsync()
     {
         TransitionJournalEntry? entry = await _transitionJournal.LoadAsync();
-        SetStatus(entry is null ? "No transition has been recorded." : $"Last operation: {entry.Intent}, stage {entry.Stage}, {entry.UpdatedAt.LocalDateTime:g}.");
+        (bool raw, bool stable, string evidence) = _steamStatus.Snapshot;
+        string journal = entry is null ? "No transition has been recorded." : $"Last operation: {entry.Intent}, stage {entry.Stage}, {entry.UpdatedAt.LocalDateTime:g}.";
+        string timeline = _automationNotifier.History.Count == 0 ? "No transition stages in this session." : string.Join(Environment.NewLine, _automationNotifier.History);
+        SetStatus($"Steam raw: {raw}; stable: {stable}. {evidence}{Environment.NewLine}{journal}{Environment.NewLine}{timeline}");
     }
 
     private void ShowPlaceholder(string description)
@@ -227,6 +351,25 @@ public sealed partial class MainPage : Page
         _settings = preview.Settings;
         await SaveSettingsAsync("Snapshot imported. Display calibration is required before automation can be enabled.");
         ShowGeneral();
+    }
+
+    private async Task CompleteSetupAsync()
+    {
+        string[] issues = GetSetupIssues(_settings);
+        if (issues.Length > 0) { SetStatus("Finish these steps first: " + string.Join(", ", issues)); return; }
+        _settings = _settings with { General = _settings.General with { SetupCompleted = true } };
+        await _settingsStore.SaveAsync(_settings);
+        var question = new ContentDialog { XamlRoot = XamlRoot, Title = "Start SteamStation when you sign in?", Content = "You can change this later in General settings or Windows Startup apps.", PrimaryButtonText = "Enable", SecondaryButtonText = "Not now", DefaultButton = ContentDialogButton.Secondary };
+        if (await question.ShowAsync() == ContentDialogResult.Primary) await SetStartupStateAsync(true);
+        Select("General"); SetStatus("Setup complete.");
+    }
+    private static string[] GetSetupIssues(AppSettings settings)
+    {
+        var issues = new List<string>();
+        if (string.IsNullOrWhiteSpace(settings.Control.BaseUrl) || string.IsNullOrWhiteSpace(settings.Control.PowerEntityId)) issues.Add("test Device control");
+        if (settings.Displays.CalibrationRequired) issues.Add("calibrate Displays");
+        if (string.IsNullOrWhiteSpace(settings.Input.ProviderId)) issues.Add("choose Input selection");
+        return [.. issues];
     }
 
     private async Task SaveSettingsAsync(string successMessage)

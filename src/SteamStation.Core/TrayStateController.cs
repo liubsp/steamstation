@@ -31,9 +31,10 @@ public sealed class TrayStateController
 
     public ApplicationVisualState Set(ApplicationVisualState state)
     {
-        Current = state;
         if (state is not ApplicationVisualState.Paused and not ApplicationVisualState.Transition)
             _stableState = state;
+        if (Current != ApplicationVisualState.Paused)
+            Current = state;
         return Current;
     }
 }

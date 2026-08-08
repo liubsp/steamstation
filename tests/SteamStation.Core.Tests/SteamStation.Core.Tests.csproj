@@ -13,5 +13,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\SteamStation.Core\SteamStation.Core.csproj" />
+    <ProjectReference Include="..\..\src\SteamStation.GoogleTv\SteamStation.GoogleTv.csproj" />
+    <ProjectReference Include="..\..\src\SteamStation.Tcl\SteamStation.Tcl.csproj" />
   </ItemGroup>
 </Project>
