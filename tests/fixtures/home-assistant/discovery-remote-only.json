@@ -1,0 +1,10 @@
+[
+  {
+    "entity_id": "remote.synthetic_screen",
+    "state": "off",
+    "attributes": {
+      "friendly_name": "Synthetic Screen Remote",
+      "current_activity": null
+    }
+  }
+]

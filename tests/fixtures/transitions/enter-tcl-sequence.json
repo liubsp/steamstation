@@ -1,0 +1,25 @@
+{
+  "inputMethod": "TclGoogleTvMenu",
+  "steps": [
+    { "operation": "initialize-ha" },
+    { "operation": "power-on" },
+    { "operation": "delay", "seconds": 3 },
+    { "operation": "ready-observation", "state": "off", "consecutive": 0 },
+    { "operation": "ready-observation", "state": "on", "consecutive": 1 },
+    { "operation": "ready-observation", "state": "playing", "consecutive": 2 },
+    { "operation": "delay", "seconds": 2, "reason": "tv-settle" },
+    { "operation": "select-input", "call": 1 },
+    { "operation": "delay", "seconds": 2, "reason": "input-settle" },
+    { "operation": "activate-target-display" },
+    { "operation": "delay", "seconds": 6, "reason": "hdmi-negotiation" },
+    { "operation": "enforce-minimum-quality" },
+    { "operation": "open-big-picture" },
+    { "operation": "delay", "seconds": 2, "reason": "steam-start" },
+    { "operation": "park-pointer" },
+    { "operation": "clear-ha-client" },
+    { "operation": "monitor-steam", "startupTimeoutSeconds": 45, "pollMilliseconds": 1000, "exitConfirmations": 3 }
+  ],
+  "readyTimeoutSeconds": 30,
+  "requiredReadyConfirmations": 2,
+  "selectInputCallCount": 1
+}

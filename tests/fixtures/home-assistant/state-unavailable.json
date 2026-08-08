@@ -1,0 +1,7 @@
+{
+  "entity_id": "remote.synthetic_screen",
+  "state": "unavailable",
+  "attributes": {
+    "friendly_name": "Synthetic Screen Remote"
+  }
+}

@@ -1,0 +1,11 @@
+[
+  {
+    "entity_id": "media_player.synthetic_display",
+    "state": "standby",
+    "attributes": {
+      "friendly_name": "Synthetic Display",
+      "supported_features": 128,
+      "source_list": ["PC", "Console"]
+    }
+  }
+]

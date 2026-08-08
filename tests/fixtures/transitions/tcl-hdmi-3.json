@@ -1,0 +1,16 @@
+{
+  "providerId": "steamstation.input.tcl-google-tv",
+  "hdmiNumber": 3,
+  "commands": [
+    "HOME",
+    "F3",
+    "DPAD_RIGHT",
+    "DPAD_RIGHT",
+    "DPAD_RIGHT",
+    "DPAD_RIGHT",
+    "DPAD_RIGHT",
+    "DPAD_CENTER"
+  ],
+  "rightPressCount": 5,
+  "formula": "3 + (HDMI number - 1)"
+}

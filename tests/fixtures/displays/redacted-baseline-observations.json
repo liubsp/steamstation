@@ -1,0 +1,30 @@
+{
+    "schemaVersion":  1,
+    "userAcceptedPrototypeBaseline":  true,
+    "connectedDisplays":  [
+                              {
+                                  "alias":  "display-8176482b3df7",
+                                  "identitySource":  "WmiMonitorID.InstanceName",
+                                  "rawIdentityRecorded":  false
+                              },
+                              {
+                                  "alias":  "display-1ef7b0fbabc8",
+                                  "identitySource":  "WmiMonitorID.InstanceName",
+                                  "rawIdentityRecorded":  false
+                              }
+                          ],
+    "liveObservation":  {
+                            "connectedIdentityCount":  2,
+                            "targetTopology":  {
+                                                   "mode":  "3840x2160@120",
+                                                   "hdrEnabled":  true
+                                               },
+                            "desktopRestored":  {
+                                                    "mode":  "3840x2160@240",
+                                                    "hdrEnabled":  true
+                                                },
+                            "tvOffSettled":  true,
+                            "physicalTargetImageObservation":  "user confirmed TV mode entered and returned without issues"
+                        },
+    "steamStationLiveVerificationRequired":  true
+}

@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "connectedDisplayCount": 2,
+  "desktop": {
+    "stableIdentity": "SYNTHETIC-MONITOR-A-0001",
+    "friendlyName": "Synthetic Desk Display",
+    "roleHint": "Internal"
+  },
+  "target": {
+    "stableIdentity": "SYNTHETIC-MONITOR-B-0002",
+    "friendlyName": "Synthetic TV Display",
+    "roleHint": "External"
+  },
+  "roleHintsRequireLiveRevalidation": true
+}

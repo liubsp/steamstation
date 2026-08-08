@@ -1,0 +1,12 @@
+{
+  "name": "transient off must not pass",
+  "stabilitySeconds": 8,
+  "samples": [
+    { "atSeconds": 0, "state": "on" },
+    { "atSeconds": 2, "state": "off" },
+    { "atSeconds": 5, "state": "on" },
+    { "atSeconds": 10, "state": "off" },
+    { "atSeconds": 18, "state": "off" }
+  ],
+  "expectedSuccessAtSeconds": 18
+}

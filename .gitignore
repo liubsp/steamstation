@@ -1,0 +1,12 @@
+**/bin/
+**/obj/
+.vs/
+TestResults/
+artifacts/
+*.user
+*.suo
+*.pfx
+*.cer
+settings.json
+*.dpapi
+logs/
