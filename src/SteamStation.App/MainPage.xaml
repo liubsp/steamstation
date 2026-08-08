@@ -1,0 +1,29 @@
+<Page
+    x:Class="SteamStation.App.MainPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <NavigationView
+        x:Name="Navigation"
+        PaneDisplayMode="Left"
+        OpenPaneLength="172"
+        IsPaneOpen="True"
+        IsPaneToggleButtonVisible="False"
+        IsBackButtonVisible="Collapsed"
+        IsSettingsVisible="False"
+        SelectionChanged="OnSelectionChanged">
+        <NavigationView.MenuItems>
+            <NavigationViewItem Content="General" Tag="General" />
+            <NavigationViewItem Content="Displays" Tag="Displays" />
+            <NavigationViewItem Content="Device control" Tag="Devices" />
+            <NavigationViewItem Content="Input selection" Tag="Input" />
+            <NavigationViewItem Content="Diagnostics" Tag="Diagnostics" />
+        </NavigationView.MenuItems>
+        <ScrollViewer>
+            <StackPanel Padding="20,16" Spacing="6" MaxWidth="620" HorizontalAlignment="Left">
+                <TextBlock x:Name="Heading" Text="General" FontSize="20" FontWeight="SemiBold" />
+                <TextBlock x:Name="Description" Text="SteamStation setup will appear here as providers are implemented." FontSize="13" TextWrapping="Wrap" />
+                <TextBlock Text="Automation is not active yet." Margin="0,8,0,0" FontSize="12" Opacity="0.65" />
+            </StackPanel>
+        </ScrollViewer>
+    </NavigationView>
+</Page>

@@ -76,8 +76,38 @@ Remaining work:
 - Milestones 1–10, packaging, installation lifecycle, and final repeated
   SteamStation real-hardware acceptance remain. Milestone 0 is not a handoff.
 
-## Milestones 1–10
+## Milestone 1 - Solution, tray shell, and single instance
 
-Status: not started. Execute in design order, implement in the coordinator, use
-independent read-only reviewers, create one local commit after each accepted
-milestone, and do not push unless explicitly requested.
+Status: complete pending final independent review; all implementation and acceptance gates pass.
+
+Acceptance evidence:
+
+- The self-contained solution contains Core, the WinUI app, five initial provider libraries, and tests. Only `SteamStation.App` is executable.
+- Dependency injection, JSON-line logging, cancellation ownership, enforced shutdown timeout, and global exception boundaries are implemented.
+- `AppInstance` redirects later activations to the captured UI dispatcher.
+- `Shell_NotifyIconW` provides state-specific icons/tooltips, native menu commands, pause/resume state restoration, and `TaskbarCreated` recovery.
+- The compact, minimal Settings window is created on demand with narrow navigation and General, Displays, Device control, Input selection, and Diagnostics placeholders.
+- Exit cancels application lifetime, performs bounded cleanup, removes the tray icon, closes the window, unregisters the instance key, and exits.
+- Repository verification enforces exactly one executable project and prohibits prototype PowerShell references in runtime source.
+
+Commands and outcomes:
+
+- Debug x64: build succeeded with 0 warnings/errors; Core 47/47 and toolchain 1/1 tests passed.
+- Release x64: Core 47/47 and toolchain 1/1 tests passed.
+- `dotnet format SteamStation.sln --verify-no-changes --no-restore`: exit 0.
+- `scripts\Verify-Repository.ps1`: exit 0; 74 text files checked, including untracked files.
+- Windows Developer Mode was enabled with explicit user authorization for debug-package registration.
+- Packaged app acceptance: tray-only launch passed; a second activation redirected to the original PID; a `TaskbarCreated` broadcast left the process healthy; `--exit` closed it cleanly. The compact Settings window also launched responsively and exited cleanly.
+- Runtime acceptance exposed and corrected two XAML-only failures: missing WinUI control resources and unsupported placeholder icon names.
+
+Independent review:
+
+- Enforced an outer cleanup deadline and added an ignoring-cancellation test.
+- Added reversible pause/resume state with tests.
+- Added state-specific native icon selection.
+- Contained and logged exceptions at the native window-procedure boundary.
+- Corrected one stale enum reference found on re-review.
+
+## Milestones 2-10
+
+Status: not started. Execute in design order, implement in the coordinator, use independent read-only reviewers, create one local commit after each accepted milestone, and do not push unless explicitly requested.

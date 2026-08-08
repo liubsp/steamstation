@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>SteamStation.Triggers.Steam</RootNamespace>
+    <AssemblyName>SteamStation.Triggers.Steam</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SteamStation.Core\SteamStation.Core.csproj" />
+  </ItemGroup>
+</Project>
