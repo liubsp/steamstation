@@ -12,15 +12,21 @@ public sealed class HomeAssistantPowerProvider : IPowerProvider
     private readonly HomeAssistantTransport _transport;
     private readonly string _entityId;
     private readonly string _stateEntityId;
-    private readonly PowerVerificationPolicy _policy;
+    private readonly string _powerOffEntityId;
+    private readonly string _powerOffStateEntityId;
+    private readonly PowerVerificationPolicy _powerOnPolicy;
+    private readonly PowerVerificationPolicy _powerOffPolicy;
     private readonly TimeProvider _timeProvider;
 
-    public HomeAssistantPowerProvider(HomeAssistantTransport transport, string entityId, string? stateEntityId = null, PowerVerificationPolicy? policy = null, TimeProvider? timeProvider = null)
+    public HomeAssistantPowerProvider(HomeAssistantTransport transport, string entityId, string? stateEntityId = null, PowerVerificationPolicy? policy = null, TimeProvider? timeProvider = null, PowerVerificationPolicy? powerOffPolicy = null, string? powerOffEntityId = null, string? powerOffStateEntityId = null)
     {
         _transport = transport;
         _entityId = entityId;
         _stateEntityId = stateEntityId ?? entityId;
-        _policy = policy ?? PowerVerificationPolicy.Default;
+        _powerOffEntityId = powerOffEntityId ?? entityId;
+        _powerOffStateEntityId = powerOffStateEntityId ?? _powerOffEntityId;
+        _powerOnPolicy = policy ?? PowerVerificationPolicy.Default;
+        _powerOffPolicy = powerOffPolicy ?? _powerOnPolicy;
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
@@ -30,33 +36,37 @@ public sealed class HomeAssistantPowerProvider : IPowerProvider
     {
         (string domain, _) = SplitEntity(_entityId);
         await _transport.CallServiceAsync(domain, "turn_on", new { entity_id = _entityId }, cancellationToken).ConfigureAwait(false);
-        return await VerifyStateAsync(state => state.Equals("on", StringComparison.OrdinalIgnoreCase) || state.Equals("playing", StringComparison.OrdinalIgnoreCase) || state.Equals("idle", StringComparison.OrdinalIgnoreCase), "Power-on", cancellationToken).ConfigureAwait(false);
+        return await VerifyStateAsync(_stateEntityId, IsReadyState, "Power-on", _powerOnPolicy, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<PowerResult> TurnOffAsync(CancellationToken cancellationToken)
     {
-        (string domain, _) = SplitEntity(_entityId);
-        await _transport.CallServiceAsync(domain, "turn_off", new { entity_id = _entityId }, cancellationToken).ConfigureAwait(false);
-        return await VerifyStateAsync(state => state.Equals("off", StringComparison.OrdinalIgnoreCase) || state.Equals("standby", StringComparison.OrdinalIgnoreCase), "Power-off", cancellationToken).ConfigureAwait(false);
+        (string domain, _) = SplitEntity(_powerOffEntityId);
+        await _transport.CallServiceAsync(domain, "turn_off", new { entity_id = _powerOffEntityId }, cancellationToken).ConfigureAwait(false);
+        return await VerifyStateAsync(_powerOffStateEntityId, state => state.Equals("off", StringComparison.OrdinalIgnoreCase) || state.Equals("standby", StringComparison.OrdinalIgnoreCase), "Power-off", _powerOffPolicy, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<PowerResult> VerifyStateAsync(Func<string, bool> accepted, string operation, CancellationToken cancellationToken)
+    private static bool IsReadyState(string state) => !string.IsNullOrWhiteSpace(state) && !state.Equals("off", StringComparison.OrdinalIgnoreCase) && !state.Equals("standby", StringComparison.OrdinalIgnoreCase) && !state.Equals("unavailable", StringComparison.OrdinalIgnoreCase) && !state.Equals("unknown", StringComparison.OrdinalIgnoreCase);
+
+    private async Task<PowerResult> VerifyStateAsync(string stateEntityId, Func<string, bool> accepted, string operation, PowerVerificationPolicy policy, CancellationToken cancellationToken)
     {
-        if (_policy.InitialDelay > TimeSpan.Zero) await Task.Delay(_policy.InitialDelay, _timeProvider, cancellationToken).ConfigureAwait(false);
-        long deadline = _timeProvider.GetTimestamp() + (long)(_policy.Timeout.TotalSeconds * _timeProvider.TimestampFrequency);
+        if (policy.InitialDelay > TimeSpan.Zero) await Task.Delay(policy.InitialDelay, _timeProvider, cancellationToken).ConfigureAwait(false);
+        long deadline = _timeProvider.GetTimestamp() + (long)(policy.Timeout.TotalSeconds * _timeProvider.TimestampFrequency);
         long? stableSince = null;
+        string lastState = "unknown";
         while (_timeProvider.GetTimestamp() <= deadline)
         {
-            string state = await _transport.GetStateAsync(_stateEntityId, cancellationToken).ConfigureAwait(false);
+            string state = await _transport.GetStateAsync(stateEntityId, cancellationToken).ConfigureAwait(false);
+            lastState = state;
             if (!accepted(state)) stableSince = null;
             else
             {
                 stableSince ??= _timeProvider.GetTimestamp();
-                if (_timeProvider.GetElapsedTime(stableSince.Value) >= _policy.StableDuration) return new(true, state);
+                if (_timeProvider.GetElapsedTime(stableSince.Value) >= policy.StableDuration) return new(true, state);
             }
-            await Task.Delay(_policy.PollInterval, _timeProvider, cancellationToken).ConfigureAwait(false);
+            await Task.Delay(policy.PollInterval, _timeProvider, cancellationToken).ConfigureAwait(false);
         }
-        return new(false, "unknown", $"{operation} could not be verified within the configured timeout.");
+        return new(false, lastState, $"{operation} remained in Home Assistant state '{lastState}' until the configured timeout.");
     }
     private static (string Domain, string Name) SplitEntity(string entityId)
     {

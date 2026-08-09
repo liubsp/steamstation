@@ -28,13 +28,13 @@ public sealed class HomeAssistantControlProviderService : IControlProviderServic
         return await transport.TestApiAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task<IReadOnlyList<EntitySuggestion>> DiscoverAsync(CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<EntitySuggestion>> DiscoverAsync(ProviderCapabilities required, CancellationToken cancellationToken)
     {
         AppSettings settings = await _settingsStore.LoadAsync(cancellationToken).ConfigureAwait(false);
         ProviderValidationResult validation = Validate(settings);
         if (!validation.IsValid) throw new InvalidDataException(string.Join(" ", validation.Errors));
         using HomeAssistantTransport transport = CreateTransport(settings);
-        return EntitySuggestionRanker.Rank(await transport.DiscoverAsync(cancellationToken).ConfigureAwait(false));
+        return EntitySuggestionRanker.Rank(await transport.DiscoverAsync(cancellationToken).ConfigureAwait(false), required);
     }
 
     public async Task<ProviderTestResult> TestEntityAsync(string entityId, CancellationToken cancellationToken)

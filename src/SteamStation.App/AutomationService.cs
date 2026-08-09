@@ -79,9 +79,13 @@ internal sealed class AutomationService : IDisposable
         if (string.IsNullOrWhiteSpace(settings.Control.PowerEntityId)) { error = "Select and test a TV power controller first."; return false; }
         error = ValidateInput(settings.Input); if (error is not null) return false;
         var transport = new HomeAssistantTransport(new HttpClient(HomeAssistantHttpHandler.Create(uri, settings.Control.AllowUntrustedCertificate)), uri, _secrets);
-        graph = new(transport, new HomeAssistantPowerProvider(transport, settings.Control.PowerEntityId, settings.Control.StateEntityId), CreateInput(settings, transport));
+        string? remotePowerEntity = settings.Input.ProviderId is "tcl-google-tv" or "google-tv-remote" && !string.IsNullOrWhiteSpace(settings.Input.RemoteEntityId) ? settings.Input.RemoteEntityId : null;
+        graph = new(transport, new HomeAssistantPowerProvider(transport, settings.Control.PowerEntityId, settings.Control.StateEntityId, CreatePowerOnPolicy(settings), powerOffPolicy: CreatePowerOffPolicy(settings), powerOffEntityId: remotePowerEntity, powerOffStateEntityId: remotePowerEntity), CreateInput(settings, transport));
         return true;
     }
+
+    private static PowerVerificationPolicy CreatePowerOnPolicy(AppSettings settings) => new(TimeSpan.FromSeconds(settings.Timings.PowerCommandDelaySeconds), TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(Math.Max(0, settings.Timings.ReadyConfirmations - 1)), TimeSpan.FromSeconds(settings.Timings.ReadyTimeoutSeconds));
+    private static PowerVerificationPolicy CreatePowerOffPolicy(AppSettings settings) => new(TimeSpan.FromSeconds(settings.Timings.PowerOffInitialDelaySeconds), TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(settings.Timings.PowerOffStableSeconds), TimeSpan.FromSeconds(settings.Timings.PowerOffTimeoutSeconds));
 
     private static string? ValidateInput(InputSettings input) => input.ProviderId switch
     {

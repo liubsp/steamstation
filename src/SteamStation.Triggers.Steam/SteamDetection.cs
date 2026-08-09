@@ -8,7 +8,7 @@ public static class SteamWindowClassifier
         if (!window.IsVisible) return false;
         bool steamProcess = IsSteam(window.ProcessName) || window.AncestorProcessNames.Any(IsSteam);
         bool steamClass = window.ClassName.Equals("SDL_app", StringComparison.OrdinalIgnoreCase) || window.ProcessName.Equals("steamwebhelper", StringComparison.OrdinalIgnoreCase);
-        bool title = window.Title.Contains("Big Picture", StringComparison.OrdinalIgnoreCase) || window.Title.Equals("Steam", StringComparison.OrdinalIgnoreCase) && window.ClassName.Equals("SDL_app", StringComparison.OrdinalIgnoreCase);
+        bool title = window.Title.Contains("Big Picture", StringComparison.OrdinalIgnoreCase);
         return steamProcess && steamClass && title;
     }
     private static bool IsSteam(string value) => value.Equals("steam", StringComparison.OrdinalIgnoreCase) || value.Equals("steamwebhelper", StringComparison.OrdinalIgnoreCase);

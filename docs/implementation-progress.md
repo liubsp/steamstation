@@ -140,9 +140,9 @@ Acceptance evidence:
 
 Verification evidence:
 
-- Home Assistant focused suite: 13/13 tests pass for auth, failure, timeout, TLS host boundary, missing entity types, ranking/catalog, transient and unavailable states, and source/script calls.
+- Home Assistant focused suite: 15/15 tests pass for auth, failure, timeout, TLS host boundary, missing entity types, ranking/catalog, transient and unavailable states, and source/script calls.
 - No display action is connected to provider test or discovery.
-- Review corrections add verified power-on stability, advertised-feature filtering, selectable/manual entity override with persistence, read-only entity testing, and descriptor-service UI boundaries.
+- Review corrections add verified power-on stability, advertised-feature filtering, discovered non-editable entity selectors with refresh and tested persistence, read-only entity testing, and descriptor-service UI boundaries.
 
 ## Milestone 4 - Steam detection
 
@@ -160,7 +160,7 @@ Status: complete. No-change, Home Assistant source/script, generic Google/Androi
 
 ## Milestone 7 - End-to-end coordinator
 
-Status: implementation and automated verification complete; full installed external-hardware acceptance remains listed in `docs/acceptance-checklist.md`. New intent cancels older intent while a semaphore prevents overlap. Every request builds an immutable provider graph from current settings. Enter composes verified power, input, exact display, granular quality, and pointer stages; attempted power is compensated on failure. Leave restores the desktop before three bounded settled-off attempts. Return to desktop works without Home Assistant configuration. Transition journal, tray state, errors, compensation, reversal, retry, and ordering tests pass.
+Status: complete. Automated verification and a full unpackaged external-hardware cycle pass. New intent cancels older intent while a semaphore prevents overlap. Every request builds an immutable provider graph from current settings. Enter composes verified power, input, exact display, granular quality, and pointer stages; attempted power is compensated on failure. Leave restores the desktop before three bounded settled-off attempts. Return to desktop works without Home Assistant configuration. Transition journal, tray state, errors, compensation, reversal, retry, and ordering tests pass.
 
 ## Milestone 8 - Setup and startup
 
@@ -176,10 +176,14 @@ Status: repository cutover implementation complete; final live cutover is not cl
 
 ## Consolidated verification and review
 
-- Release suites: 114/114 pass (Core 66, Windows 24, Home Assistant 13, Steam 10, toolchain 1).
+- Release suites: 116/116 pass (Core 66, Windows 24, Home Assistant 15, Steam 10, toolchain 1).
 - Format verification and repository one-executable/no-prototype invariant pass.
 - `scripts/Build-Installer.ps1` produces the self-contained conventional `SteamStation-Setup.exe`, verifies exactly one application executable, and emits SHA-256. CI publishes Setup.exe and retains PDBs separately.
 - The earlier MSIX install/repair/uninstall experiment was removed from the release design. Conventional setup install, installed launch, and uninstall are verified separately; it creates no certificate or Developer Mode state.
 - Live display inventory found exactly two connected stable monitor identities; a bounded target/desktop cycle and exact quality restore passed.
 - Initial independent final review reported display identity/quality/HDR, recovery, freshness, timing, validation, pause, formatting, and packaging gaps. The implementation was corrected; later review findings on tested-device persistence, signing reproducibility, responsive layout, symbols, and evidence wording were also corrected.
 - Prototype functionality remains accepted from the user as baseline; prototype commands were not repeated.
+- Live app cycle (2026-08-09): imported the legacy configuration and re-protected its token with SteamStation DPAPI; no prototype command ran. Big Picture entry completed TV power, TCL HDMI 1, calibrated TV display, quality policy, and pointer stages. Big Picture exit automatically restored the desktop and verified TV-off.
+- The live cycle exposed and corrected three integration defects: publish output omitted generated WinUI resources/assets, generic `Steam` windows prevented exit detection, and TCL setups needed the user-configured remote entity for power-off/verification. No entity ID is hard-coded.
+- Read-only post-cycle inventory: XG32UCWMG active at 3840x2160 @ 240 Hz with HDR; Beyond TV inactive.
+- Final compact-settings polish replaced free-text Home Assistant entity fields with refreshed discovery selectors and split minimum play quality into independent width, height, refresh-rate, and HDR controls.

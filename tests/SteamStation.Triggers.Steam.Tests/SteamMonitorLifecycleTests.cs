@@ -23,7 +23,7 @@ public sealed class SteamMonitorLifecycleTests
     {
         public bool Active { get; set; }
         public bool Disposed { get; private set; }
-        public IReadOnlyList<SteamWindowSnapshot> Capture() => Active ? [new("steam", [], "SDL_app", "Steam", true)] : [];
+        public IReadOnlyList<SteamWindowSnapshot> Capture() => Active ? [new("steam", [], "SDL_app", "Steam Big Picture", true)] : [];
         public IDisposable Subscribe(Action changed) => new Registration(() => Disposed = true);
         private sealed class Registration(Action dispose) : IDisposable { public void Dispose() => dispose(); }
     }

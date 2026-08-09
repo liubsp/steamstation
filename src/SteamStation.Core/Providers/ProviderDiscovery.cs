@@ -7,7 +7,7 @@ public sealed record EntitySuggestion(DiscoveredEntity Entity, int Score, Provid
 
 public static class EntitySuggestionRanker
 {
-    public static IReadOnlyList<EntitySuggestion> Rank(IEnumerable<DiscoveredEntity> entities) => entities.Select(entity =>
+    public static IReadOnlyList<EntitySuggestion> Rank(IEnumerable<DiscoveredEntity> entities, ProviderCapabilities required = ProviderCapabilities.CanPowerOn | ProviderCapabilities.CanPowerOff) => entities.Select(entity =>
     {
         ProviderCapabilities capabilities = CapabilitiesFor(entity);
         int score = 0;
@@ -18,7 +18,7 @@ public static class EntitySuggestionRanker
         if (entity.Sources.Count > 0) score += 15;
         string reason = score > 50 ? "Likely TV controller with matching platform capabilities." : "Compatible entity; verify before selection.";
         return new EntitySuggestion(entity, score, capabilities, reason);
-    }).Where(item => (item.Capabilities & (ProviderCapabilities.CanPowerOn | ProviderCapabilities.CanPowerOff)) == (ProviderCapabilities.CanPowerOn | ProviderCapabilities.CanPowerOff)).OrderByDescending(item => item.Score).ThenBy(item => item.Entity.EntityId, StringComparer.Ordinal).ToArray();
+    }).Where(item => required != ProviderCapabilities.None && (item.Capabilities & required) == required).OrderByDescending(item => item.Score).ThenBy(item => item.Entity.EntityId, StringComparer.Ordinal).ToArray();
 
     private static ProviderCapabilities CapabilitiesFor(DiscoveredEntity entity)
     {

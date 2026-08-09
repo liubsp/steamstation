@@ -71,7 +71,7 @@ public sealed class HomeAssistantTests
     [Fact]
     public async Task PowerOnAlsoRequiresContinuousActiveState()
     {
-        string[] states = ["off", "on", "off", "on", "on", "on"];
+        string[] states = ["off", "paused", "off", "buffering", "buffering", "buffering"];
         int index = 0;
         using var transport = Create((request, _) => request.Method == HttpMethod.Post ? Json(HttpStatusCode.OK, "[]") : Json(HttpStatusCode.OK, $"{{\"state\":\"{states[Math.Min(index++, states.Length - 1)]}\"}}"));
         var policy = new PowerVerificationPolicy(TimeSpan.Zero, TimeSpan.FromMilliseconds(2), TimeSpan.FromMilliseconds(4), TimeSpan.FromMilliseconds(200));
@@ -91,6 +91,21 @@ public sealed class HomeAssistantTests
         ];
         Assert.Empty(EntitySuggestionRanker.Rank(entities));
     }
+    [Fact]
+    public void CapabilitySpecificRankingIncludesOnlyCompatibleInputEntities()
+    {
+        using var attributes = System.Text.Json.JsonDocument.Parse("{}");
+        DiscoveredEntity[] entities =
+        [
+            new("media_player.source_only", "on", "Source only", null, 2048, ["HDMI 1"], attributes.RootElement.Clone()),
+            new("media_player.power_only", "on", "Power only", null, 128 | 256, [], attributes.RootElement.Clone()),
+            new("remote.tv", "on", "Remote", null, 4, [], attributes.RootElement.Clone()),
+        ];
+
+        Assert.Equal("media_player.source_only", Assert.Single(EntitySuggestionRanker.Rank(entities, ProviderCapabilities.CanSelectSource)).Entity.EntityId);
+        Assert.Equal("remote.tv", Assert.Single(EntitySuggestionRanker.Rank(entities, ProviderCapabilities.CanSendRemoteKeys)).Entity.EntityId);
+    }
+
     [Fact]
     public void RankingRequiresAdvertisedPowerFeatures()
     {
@@ -112,6 +127,26 @@ public sealed class HomeAssistantTests
         var policy = new PowerVerificationPolicy(TimeSpan.Zero, TimeSpan.FromMilliseconds(2), TimeSpan.FromMilliseconds(2), TimeSpan.FromMilliseconds(12));
         PowerResult result = await new HomeAssistantPowerProvider(transport, "remote.tv", policy: policy).TurnOffAsync(CancellationToken.None);
         Assert.False(result.Success);
+    }
+
+    [Fact]
+    public async Task PowerOffUsesConfiguredRemoteEntityWithoutChangingPowerOnEntity()
+    {
+        var requests = new List<(HttpMethod Method, string Path, string Body)>();
+        using var transport = Create(async (request, token) =>
+        {
+            string body = request.Content is null ? string.Empty : await request.Content.ReadAsStringAsync(token);
+            requests.Add((request.Method, request.RequestUri!.AbsolutePath, body));
+            return request.Method == HttpMethod.Get ? Json(HttpStatusCode.OK, "{\"state\":\"off\"}") : Json(HttpStatusCode.OK, "[]");
+        });
+        var immediate = new PowerVerificationPolicy(TimeSpan.Zero, TimeSpan.FromMilliseconds(1), TimeSpan.Zero, TimeSpan.FromMilliseconds(20));
+        var provider = new HomeAssistantPowerProvider(transport, "media_player.tv", policy: immediate, powerOffPolicy: immediate, powerOffEntityId: "remote.tv", powerOffStateEntityId: "remote.tv");
+
+        PowerResult result = await provider.TurnOffAsync(CancellationToken.None);
+
+        Assert.True(result.Success);
+        Assert.Contains(requests, request => request.Method == HttpMethod.Post && request.Path == "/api/services/remote/turn_off" && request.Body.Contains("remote.tv", StringComparison.Ordinal));
+        Assert.Contains(requests, request => request.Method == HttpMethod.Get && request.Path == "/api/states/remote.tv");
     }
 
     [Fact]

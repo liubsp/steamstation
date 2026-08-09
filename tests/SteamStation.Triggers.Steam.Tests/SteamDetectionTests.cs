@@ -7,7 +7,7 @@ public sealed class SteamDetectionTests
 {
     [Theory]
     [InlineData("steamwebhelper", "Chrome_WidgetWin_0", "Steam Big Picture", true, true)]
-    [InlineData("steam", "SDL_app", "Steam", true, true)]
+    [InlineData("steam", "SDL_app", "Steam", true, false)]
     [InlineData("other", "SDL_app", "Steam Big Picture", true, false)]
     [InlineData("steamwebhelper", "Chrome_WidgetWin_0", "Store", true, false)]
     [InlineData("steam", "SDL_app", "Steam", false, false)]

@@ -16,6 +16,13 @@ if ([string]::IsNullOrWhiteSpace($version)) { throw 'SteamStation.App.csproj mus
 if ($LASTEXITCODE -ne 0) { throw "Installer tool restore failed with exit code $LASTEXITCODE." }
 & dotnet publish $project -c Release -p:Platform=x64 -o $payload
 if ($LASTEXITCODE -ne 0) { throw "Application publish failed with exit code $LASTEXITCODE." }
+$targetFramework = [string]($projectXml.Project.PropertyGroup.TargetFramework | Select-Object -First 1)
+$runtimeIdentifier = [string]($projectXml.Project.PropertyGroup.RuntimeIdentifier | Select-Object -First 1)
+$xamlOutput = Join-Path (Split-Path $project) "bin\x64\Release\$targetFramework\$runtimeIdentifier"
+foreach ($resourceName in @('App.xbf', 'MainPage.xbf', 'MainWindow.xbf', 'SteamStation.pri')) {
+    Copy-Item -LiteralPath (Join-Path $xamlOutput $resourceName) -Destination $payload -Force
+}
+Copy-Item -LiteralPath (Join-Path $xamlOutput 'Assets') -Destination $payload -Recurse -Force
 
 foreach ($helperName in @('createdump.exe', 'RestartAgent.exe')) {
     $helper = Join-Path $payload $helperName

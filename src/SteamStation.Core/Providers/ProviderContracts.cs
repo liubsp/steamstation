@@ -22,7 +22,7 @@ public sealed record PowerResult(bool Success, string State, string? Error = nul
 public sealed record InputResult(bool Success, string? Error = null);
 
 public interface IProviderDescriptorSource { ProviderDescriptor Descriptor { get; } ProviderValidationResult Validate(AppSettings settings); Task<ProviderTestResult> TestAsync(CancellationToken cancellationToken); }
-public interface IControlProviderService : IProviderDescriptorSource { Task<IReadOnlyList<EntitySuggestion>> DiscoverAsync(CancellationToken cancellationToken); Task<ProviderTestResult> TestEntityAsync(string entityId, CancellationToken cancellationToken); }
+public interface IControlProviderService : IProviderDescriptorSource { Task<IReadOnlyList<EntitySuggestion>> DiscoverAsync(ProviderCapabilities required, CancellationToken cancellationToken); Task<ProviderTestResult> TestEntityAsync(string entityId, CancellationToken cancellationToken); }
 public interface IPowerProvider { ProviderCapabilities Capabilities { get; } Task<PowerResult> TurnOnAsync(CancellationToken cancellationToken); Task<PowerResult> TurnOffAsync(CancellationToken cancellationToken); }
 public interface IInputProvider { ProviderCapabilities Capabilities { get; } Task<InputResult> SelectAsync(CancellationToken cancellationToken); }
 

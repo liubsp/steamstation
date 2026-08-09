@@ -132,64 +132,52 @@ public sealed partial class MainPage : Page
         var token = new PasswordBox { Header = "Replacement token", Width = 360, HorizontalAlignment = HorizontalAlignment.Left };
         var save = new Button { Content = "Save connection", HorizontalAlignment = HorizontalAlignment.Left };
         var delete = new Button { Content = "Remove token", HorizontalAlignment = HorizontalAlignment.Left };
-        save.Click += async (_, _) =>
-        {
-            _settings = _settings with { Control = _settings.Control with { BaseUrl = url.Text.Trim(), AllowUntrustedCertificate = allowCertificate.IsChecked == true } };
-            await _settingsStore.SaveAsync(_settings);
-            if (!string.IsNullOrWhiteSpace(token.Password))
-            {
-                await _secretStore.SetHomeAssistantTokenAsync(token.Password);
-                token.Password = string.Empty;
-            }
-            await UpdateTokenStatusAsync("Connection settings saved.");
-        };
-        delete.Click += async (_, _) =>
-        {
-            await _secretStore.DeleteHomeAssistantTokenAsync();
-            await UpdateTokenStatusAsync("Token removed.");
-        };
-        FormPanel.Children.Add(url);
-        FormPanel.Children.Add(allowCertificate);
-        FormPanel.Children.Add(token);
-        var choices = new ComboBox { Header = "TV or power controller", Width = 360, HorizontalAlignment = HorizontalAlignment.Left, PlaceholderText = "Discover or enter an entity ID" };
-        choices.IsEditable = true;
-        choices.Text = _settings.Control.PowerEntityId ?? string.Empty;
+        var choices = new ComboBox { Header = "TV or power controller", Width = 420, HorizontalAlignment = HorizontalAlignment.Left, PlaceholderText = "Refresh to load Home Assistant entities", IsEditable = false };
+        var refresh = new Button { Content = "Refresh", HorizontalAlignment = HorizontalAlignment.Left };
         var test = new Button { Content = "Test connection", HorizontalAlignment = HorizontalAlignment.Left };
-        var discover = new Button { Content = "Discover", HorizontalAlignment = HorizontalAlignment.Left };
         var testDevice = new Button { Content = "Test selected", HorizontalAlignment = HorizontalAlignment.Left };
-        test.Click += async (_, _) =>
+        void AddCurrentSelection()
         {
-            await SaveConnectionAsync(url, allowCertificate, token);
-            ProviderTestResult result = await _controlProvider.TestAsync(CancellationToken.None);
-            SetStatus(result.Message);
-        };
-        discover.Click += async (_, _) =>
+            if (string.IsNullOrWhiteSpace(_settings.Control.PowerEntityId)) return;
+            var current = new ComboBoxItem { Content = _settings.Control.PowerEntityId, Tag = _settings.Control.PowerEntityId };
+            choices.Items.Add(current); choices.SelectedItem = current;
+        }
+        async Task RefreshEntitiesAsync(bool saveFirst)
         {
-            await SaveConnectionAsync(url, allowCertificate, token);
-            IReadOnlyList<EntitySuggestion> suggestions = await _controlProvider.DiscoverAsync(CancellationToken.None);
-            choices.Items.Clear();
-            foreach (EntitySuggestion item in suggestions) choices.Items.Add(new ComboBoxItem { Content = item.Entity.FriendlyName ?? item.Entity.EntityId, Tag = item.Entity.EntityId });
-            SetStatus(suggestions.Count == 0 ? "No compatible TV controllers found. You can enter an entity ID manually." : "Select a recommendation or enter an entity ID to override it.");
-        };
+            try
+            {
+                if (saveFirst) await SaveConnectionAsync(url, allowCertificate, token);
+                string? selectedId = (choices.SelectedItem as ComboBoxItem)?.Tag as string ?? _settings.Control.PowerEntityId;
+                IReadOnlyList<EntitySuggestion> suggestions = await _controlProvider.DiscoverAsync(ProviderCapabilities.CanPowerOn | ProviderCapabilities.CanPowerOff, CancellationToken.None);
+                choices.Items.Clear();
+                foreach (EntitySuggestion item in suggestions)
+                {
+                    string id = item.Entity.EntityId;
+                    choices.Items.Add(new ComboBoxItem { Content = $"{item.Entity.FriendlyName ?? id} ({id})", Tag = id });
+                }
+                choices.SelectedItem = choices.Items.OfType<ComboBoxItem>().FirstOrDefault(item => Equals(item.Tag, selectedId));
+                SetStatus(suggestions.Count == 0 ? "No compatible Home Assistant TV controllers were found." : $"Found {suggestions.Count} compatible Home Assistant entities.");
+            }
+            catch (Exception exception) { SetStatus("Entity refresh failed: " + exception.Message); }
+        }
+        save.Click += async (_, _) => { await SaveConnectionAsync(url, allowCertificate, token); await UpdateTokenStatusAsync("Connection settings saved."); };
+        delete.Click += async (_, _) => { await _secretStore.DeleteHomeAssistantTokenAsync(); await UpdateTokenStatusAsync("Token removed."); };
+        test.Click += async (_, _) => { await SaveConnectionAsync(url, allowCertificate, token); ProviderTestResult result = await _controlProvider.TestAsync(CancellationToken.None); SetStatus(result.Message); };
+        refresh.Click += async (_, _) => await RefreshEntitiesAsync(true);
         testDevice.Click += async (_, _) =>
         {
-            string entityId = choices.SelectedItem is ComboBoxItem selected && selected.Tag is string id ? id : choices.Text.Trim();
-            if (string.IsNullOrWhiteSpace(entityId)) { SetStatus("Select or enter an entity ID first."); return; }
+            string? entityId = (choices.SelectedItem as ComboBoxItem)?.Tag as string;
+            if (string.IsNullOrWhiteSpace(entityId)) { SetStatus("Select a discovered entity first."); return; }
             ProviderTestResult result = await _controlProvider.TestEntityAsync(entityId, CancellationToken.None);
-            if (result.Success)
-            {
-                _settings = _settings with { Control = _settings.Control with { PowerEntityId = entityId, StateEntityId = entityId } };
-                await _settingsStore.SaveAsync(_settings);
-            }
+            if (result.Success) { _settings = _settings with { Control = _settings.Control with { PowerEntityId = entityId, StateEntityId = entityId } }; await _settingsStore.SaveAsync(_settings); }
             SetStatus(result.Message);
         };
-        FormPanel.Children.Add(choices);
-        FormPanel.Children.Add(Row(save, delete, test));
-        FormPanel.Children.Add(Row(discover, testDevice));
+        AddCurrentSelection();
+        FormPanel.Children.Add(url); FormPanel.Children.Add(allowCertificate); FormPanel.Children.Add(token); FormPanel.Children.Add(choices);
+        FormPanel.Children.Add(Row(save, delete, test)); FormPanel.Children.Add(Row(refresh, testDevice));
         if (!_settings.General.SetupCompleted) { var next = WizardButton("Next"); next.Click += (_, _) => Select("Displays"); FormPanel.Children.Add(WizardRow(null, next)); }
-        _ = UpdateTokenStatusAsync();
+        _ = UpdateTokenStatusAsync(); _ = RefreshEntitiesAsync(false);
     }
-
     private async Task SaveConnectionAsync(TextBox url, CheckBox allowCertificate, PasswordBox token)
     {
         _settings = _settings with { Control = _settings.Control with { BaseUrl = url.Text.Trim(), AllowUntrustedCertificate = allowCertificate.IsChecked == true } };
@@ -208,26 +196,46 @@ public sealed partial class MainPage : Page
         ProviderDescriptor[] choices = _providerCatalog.Compatible(ProviderCapabilities.CanSelectSource).Concat(_providerCatalog.Compatible(ProviderCapabilities.CanRunScript)).Concat(_providerCatalog.Compatible(ProviderCapabilities.CanSendRemoteKeys)).Append(_providerCatalog.Find("none")!).DistinctBy(item => item.Id).ToArray();
         foreach (ProviderDescriptor choice in choices) provider.Items.Add(new ComboBoxItem { Content = choice.DisplayName, Tag = choice.Id });
         provider.SelectedItem = provider.Items.OfType<ComboBoxItem>().FirstOrDefault(item => Equals(item.Tag, _settings.Input.ProviderId)) ?? provider.Items[0];
-        var entity = new TextBox { Header = "Entity ID", Text = _settings.Input.RemoteEntityId ?? _settings.Input.SourceEntityId ?? string.Empty, Width = 320, HorizontalAlignment = HorizontalAlignment.Left };
+        var entity = new ComboBox { Header = "Home Assistant entity", Width = 420, HorizontalAlignment = HorizontalAlignment.Left, PlaceholderText = "Refresh to load entities", IsEditable = false };
+        string? currentEntity = _settings.Input.RemoteEntityId ?? _settings.Input.SourceEntityId;
+        if (!string.IsNullOrWhiteSpace(currentEntity)) { var current = new ComboBoxItem { Content = currentEntity, Tag = currentEntity }; entity.Items.Add(current); entity.SelectedItem = current; }
+        var refresh = new Button { Content = "Refresh entities", HorizontalAlignment = HorizontalAlignment.Left };
         var value = new TextBox { Header = "Source, script, or comma-separated remote keys", Text = _settings.Input.SourceName ?? _settings.Input.ScriptService ?? _settings.Input.RemoteCommand ?? string.Empty, Width = 420, HorizontalAlignment = HorizontalAlignment.Left };
         var hdmi = NumberField("HDMI number", _settings.Input.TclHdmiNumber); hdmi.Minimum = 1; hdmi.Maximum = 4; hdmi.SmallChange = 1;
         void UpdateInputFields()
         {
             string id = ((provider.SelectedItem as ComboBoxItem)?.Tag as string) ?? "none";
             entity.Visibility = id is "home-assistant-source" or "google-tv-remote" or "tcl-google-tv" ? Visibility.Visible : Visibility.Collapsed;
+            refresh.Visibility = entity.Visibility;
             value.Visibility = id is "home-assistant-source" or "home-assistant-script" or "google-tv-remote" ? Visibility.Visible : Visibility.Collapsed;
             hdmi.Visibility = id == "tcl-google-tv" ? Visibility.Visible : Visibility.Collapsed;
             entity.Header = id == "home-assistant-source" ? "Media player entity" : "Remote entity";
             value.Header = id switch { "home-assistant-source" => "Source name", "home-assistant-script" => "Script service", "google-tv-remote" => "Comma-separated remote keys", _ => string.Empty };
         }
-        provider.SelectionChanged += (_, _) => UpdateInputFields(); UpdateInputFields();
+        async Task RefreshEntitiesAsync()
+        {
+            try
+            {
+                string? selectedId = (entity.SelectedItem as ComboBoxItem)?.Tag as string;
+                string providerId = ((provider.SelectedItem as ComboBoxItem)?.Tag as string) ?? "none";
+                ProviderCapabilities required = providerId == "home-assistant-source" ? ProviderCapabilities.CanSelectSource : providerId is "google-tv-remote" or "tcl-google-tv" ? ProviderCapabilities.CanSendRemoteKeys : ProviderCapabilities.None;
+                if (required == ProviderCapabilities.None) { entity.Items.Clear(); SetStatus("This input method does not use a Home Assistant entity."); return; }
+                IReadOnlyList<EntitySuggestion> suggestions = await _controlProvider.DiscoverAsync(required, CancellationToken.None);
+                entity.Items.Clear();
+                foreach (EntitySuggestion item in suggestions) { string id = item.Entity.EntityId; entity.Items.Add(new ComboBoxItem { Content = $"{item.Entity.FriendlyName ?? id} ({id})", Tag = id }); }
+                entity.SelectedItem = entity.Items.OfType<ComboBoxItem>().FirstOrDefault(item => Equals(item.Tag, selectedId));
+                SetStatus(suggestions.Count == 0 ? "No compatible Home Assistant entities were found." : $"Found {suggestions.Count} compatible Home Assistant entities.");
+            }
+            catch (Exception exception) { SetStatus("Entity refresh failed: " + exception.Message); }
+        }
+        provider.SelectionChanged += (_, _) => UpdateInputFields(); refresh.Click += async (_, _) => await RefreshEntitiesAsync(); UpdateInputFields();
         var accept = new CheckBox { Content = "Save without testing (I accept it may not work)" };
         var test = new Button { Content = "Test and save", HorizontalAlignment = HorizontalAlignment.Left };
         var save = new Button { Content = "Save untested", HorizontalAlignment = HorizontalAlignment.Left };
-        AppSettings Candidate() { string id = ((provider.SelectedItem as ComboBoxItem)?.Tag as string) ?? "none"; return _settings with { Input = _settings.Input with { ProviderId = id, RemoteEntityId = entity.Text.Trim(), SourceEntityId = entity.Text.Trim(), SourceName = value.Text.Trim(), ScriptService = value.Text.Trim(), RemoteCommand = value.Text.Trim(), TclHdmiNumber = (int)hdmi.Value } }; }
+        AppSettings Candidate() { string id = ((provider.SelectedItem as ComboBoxItem)?.Tag as string) ?? "none"; string selectedEntity = (entity.SelectedItem as ComboBoxItem)?.Tag as string ?? string.Empty; return _settings with { Input = _settings.Input with { ProviderId = id, RemoteEntityId = selectedEntity, SourceEntityId = selectedEntity, SourceName = value.Text.Trim(), ScriptService = value.Text.Trim(), RemoteCommand = value.Text.Trim(), TclHdmiNumber = (int)hdmi.Value } }; }
         test.Click += async (_, _) => { AppSettings candidate = Candidate(); InputResult result = await _automation.TestInputAsync(candidate); if (result.Success) { _settings = candidate; await SaveSettingsAsync("Input test passed and the choice was saved."); } else SetStatus(result.Error ?? "Input test failed."); };
         save.Click += async (_, _) => { if (accept.IsChecked != true) { SetStatus("Tick the explicit acceptance box or run the test first."); return; } _settings = Candidate(); await SaveSettingsAsync("Untested input choice saved by explicit acceptance."); };
-        FormPanel.Children.Add(provider); FormPanel.Children.Add(entity); FormPanel.Children.Add(value); FormPanel.Children.Add(hdmi); FormPanel.Children.Add(accept); FormPanel.Children.Add(Row(test, save));
+        FormPanel.Children.Add(provider); FormPanel.Children.Add(entity); FormPanel.Children.Add(refresh); FormPanel.Children.Add(value); FormPanel.Children.Add(hdmi); FormPanel.Children.Add(accept); FormPanel.Children.Add(Row(test, save));
         if (!_settings.General.SetupCompleted) { var back = WizardButton("Back", false); back.Click += (_, _) => Select("Displays"); var finish = WizardButton("Finish setup"); finish.Click += async (_, _) => await CompleteSetupAsync(); FormPanel.Children.Add(WizardRow(back, finish)); }
     }
     private async Task ShowDisplaysAsync()
@@ -236,7 +244,9 @@ public sealed partial class MainPage : Page
         IReadOnlyList<DisplayEndpoint> found = await _displays.EnumerateAsync();
         var desk = new ComboBox { Header = "Desk screen", Width = 320, HorizontalAlignment = HorizontalAlignment.Left };
         var play = new ComboBox { Header = "Play screen", Width = 320, HorizontalAlignment = HorizontalAlignment.Left };
-        var quality = new ComboBox { Header = "Minimum play quality", Width = 320, HorizontalAlignment = HorizontalAlignment.Left };
+        var width = new ComboBox { Header = "Minimum width", Width = 180, HorizontalAlignment = HorizontalAlignment.Left };
+        var height = new ComboBox { Header = "Minimum height", Width = 180, HorizontalAlignment = HorizontalAlignment.Left };
+        var refresh = new ComboBox { Header = "Minimum refresh rate", Width = 220, HorizontalAlignment = HorizontalAlignment.Left };
         foreach (DisplayEndpoint display in found) { desk.Items.Add(new ComboBoxItem { Content = display.FriendlyName, Tag = display.StableId }); play.Items.Add(new ComboBoxItem { Content = display.FriendlyName, Tag = display.StableId }); }
         desk.SelectedItem = desk.Items.OfType<ComboBoxItem>().FirstOrDefault(item => Equals(item.Tag, _settings.Displays.DesktopDisplayId));
         play.SelectedItem = play.Items.OfType<ComboBoxItem>().FirstOrDefault(item => Equals(item.Tag, _settings.Displays.TargetDisplayId));
@@ -245,28 +255,35 @@ public sealed partial class MainPage : Page
         var keepHeight = new CheckBox { Content = "Never lower current height", IsChecked = _settings.Displays.NeverLowerHeight };
         var keepRefresh = new CheckBox { Content = "Never lower current refresh rate", IsChecked = _settings.Displays.NeverLowerRefreshRate };
         var keepHdr = new CheckBox { Content = "Never disable current HDR", IsChecked = _settings.Displays.NeverDisableHdr };
+        void Fill(ComboBox box, IEnumerable<int> values, int selected, string suffix = "")
+        {
+            box.Items.Clear();
+            foreach (int value in values.Distinct().Order()) box.Items.Add(new ComboBoxItem { Content = $"{value}{suffix}", Tag = value });
+            box.SelectedItem = box.Items.OfType<ComboBoxItem>().FirstOrDefault(item => Equals(item.Tag, selected)) ?? box.Items.FirstOrDefault();
+        }
         void RefreshQuality()
         {
-            quality.Items.Clear(); string? id = (play.SelectedItem as ComboBoxItem)?.Tag as string; DisplayEndpoint? selected = found.SingleOrDefault(item => item.StableId == id);
-            if (selected is null) return;
-            foreach (DisplayQuality mode in selected.Modes.OrderByDescending(item => (long)item.Width * item.Height).ThenByDescending(item => item.RefreshRate)) quality.Items.Add(new ComboBoxItem { Content = $"{mode.Width} x {mode.Height} at {mode.RefreshRate} Hz", Tag = mode });
-            quality.SelectedItem = quality.Items.OfType<ComboBoxItem>().FirstOrDefault(item => item.Tag is DisplayQuality mode && mode.Width == _settings.Displays.MinimumWidth && mode.Height == _settings.Displays.MinimumHeight && mode.RefreshRate == _settings.Displays.MinimumRefreshRate) ?? quality.Items.FirstOrDefault();
+            string? id = (play.SelectedItem as ComboBoxItem)?.Tag as string; DisplayEndpoint? selected = found.SingleOrDefault(item => item.StableId == id);
+            if (selected is null) { width.Items.Clear(); height.Items.Clear(); refresh.Items.Clear(); return; }
+            Fill(width, selected.Modes.Select(item => item.Width), _settings.Displays.MinimumWidth, " px");
+            Fill(height, selected.Modes.Select(item => item.Height), _settings.Displays.MinimumHeight, " px");
+            Fill(refresh, selected.Modes.Select(item => item.RefreshRate), _settings.Displays.MinimumRefreshRate, " Hz");
             hdr.IsEnabled = selected.Modes.Any(item => item.Hdr); if (!hdr.IsEnabled) hdr.IsChecked = false;
         }
         play.SelectionChanged += (_, _) => RefreshQuality(); RefreshQuality();
         var save = new Button { Content = "Save calibration", HorizontalAlignment = HorizontalAlignment.Left, IsEnabled = found.Count == 2 };
         save.Click += async (_, _) =>
         {
-            string? deskId = (desk.SelectedItem as ComboBoxItem)?.Tag as string; string? playId = (play.SelectedItem as ComboBoxItem)?.Tag as string; DisplayQuality? mode = (quality.SelectedItem as ComboBoxItem)?.Tag as DisplayQuality;
-            if (found.Count != 2 || deskId is null || playId is null || deskId == playId || mode is null) { SetStatus("Choose two different screens and a reported quality option."); return; }
-            _settings = _settings with { Displays = _settings.Displays with { DesktopDisplayId = deskId, TargetDisplayId = playId, CalibrationRequired = false, MinimumWidth = mode.Width, MinimumHeight = mode.Height, MinimumRefreshRate = mode.RefreshRate, RequireHdrWhenAvailable = hdr.IsChecked == true, NeverLowerWidth = keepWidth.IsChecked == true, NeverLowerHeight = keepHeight.IsChecked == true, NeverLowerRefreshRate = keepRefresh.IsChecked == true, NeverDisableHdr = keepHdr.IsChecked == true } };
+            string? deskId = (desk.SelectedItem as ComboBoxItem)?.Tag as string; string? playId = (play.SelectedItem as ComboBoxItem)?.Tag as string;
+            int? minimumWidth = (width.SelectedItem as ComboBoxItem)?.Tag as int?; int? minimumHeight = (height.SelectedItem as ComboBoxItem)?.Tag as int?; int? minimumRefresh = (refresh.SelectedItem as ComboBoxItem)?.Tag as int?;
+            if (found.Count != 2 || deskId is null || playId is null || deskId == playId || minimumWidth is null || minimumHeight is null || minimumRefresh is null) { SetStatus("Choose two different screens and each minimum play setting."); return; }
+            _settings = _settings with { Displays = _settings.Displays with { DesktopDisplayId = deskId, TargetDisplayId = playId, CalibrationRequired = false, MinimumWidth = minimumWidth.Value, MinimumHeight = minimumHeight.Value, MinimumRefreshRate = minimumRefresh.Value, RequireHdrWhenAvailable = hdr.IsChecked == true, NeverLowerWidth = keepWidth.IsChecked == true, NeverLowerHeight = keepHeight.IsChecked == true, NeverLowerRefreshRate = keepRefresh.IsChecked == true, NeverDisableHdr = keepHdr.IsChecked == true } };
             await SaveSettingsAsync("Display calibration saved. Press Win+P if you ever need standard Windows display recovery.");
         };
-        FormPanel.Children.Add(desk); FormPanel.Children.Add(play); FormPanel.Children.Add(quality); FormPanel.Children.Add(hdr); FormPanel.Children.Add(Row(keepWidth, keepHeight)); FormPanel.Children.Add(Row(keepRefresh, keepHdr)); FormPanel.Children.Add(save);
+        FormPanel.Children.Add(desk); FormPanel.Children.Add(play); FormPanel.Children.Add(Row(width, height)); FormPanel.Children.Add(refresh); FormPanel.Children.Add(hdr); FormPanel.Children.Add(Row(keepWidth, keepHeight)); FormPanel.Children.Add(Row(keepRefresh, keepHdr)); FormPanel.Children.Add(save);
         if (found.Count != 2) SetStatus($"Exactly two connected screens are required; found {found.Count}.");
         if (!_settings.General.SetupCompleted) { var back = WizardButton("Back", false); back.Click += (_, _) => Select("Devices"); var next = WizardButton("Next"); next.Click += (_, _) => Select("Input"); FormPanel.Children.Add(WizardRow(back, next)); }
     }
-
     private const string StartupRunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string StartupApprovedKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
     private const string StartupValueName = "SteamStation";
