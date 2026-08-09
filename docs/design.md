@@ -19,7 +19,7 @@ General contains the automatic-monitoring checkbox, sign-in startup, notificatio
 
 Play screen control clearly separates generic Home Assistant connection settings from a selectable control method. The only current method, Google TV (TCL), uses one discovered `remote.*` entity for power, readiness, and HDMI navigation, followed by the HDMI number and a focused test button. Future verified methods can expose different options below the selector.
 
-Required inputs are marked. Status appears beside the controls it describes. Non-obvious behavior has concise inline copy or a `?` explanation. Navigating away or closing with edits prompts Save, Discard, or Keep editing.
+Required inputs are marked. A compact status at the top-right remains visible across pages and lists missing or unverified setup items. Status appears beside the controls it describes, with successful checks in green and failures in red. Ordinary settings save immediately. The Home Assistant token requires an explicit Store or Replace action, and navigating away or closing with an entered-but-unstored token prompts Store, Discard, or Keep editing.
 
 ## Persistence and privacy
 

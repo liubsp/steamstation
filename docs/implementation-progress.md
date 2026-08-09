@@ -11,7 +11,7 @@ Implemented:
 - automatic current-mode and capability detection with optional exact supported pins;
 - Home Assistant entity discovery, DPAPI token storage, verified power/readiness, and TCL Google TV HDMI selection;
 - atomic settings, snapshot import/export, redacted diagnostics Save dialog, rolling logs, and transition journal;
-- dirty-page Save/Discard protection, contextual help, local status, and compact ordered navigation.
+- immediate settings persistence, explicit protected-token storage, contextual help, persistent setup status, and compact ordered navigation.
 
 Latest verification:
 

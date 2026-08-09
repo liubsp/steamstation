@@ -31,6 +31,7 @@ public sealed record DisplaySettings
     public string? ImportedDesktopTopologyHint { get; init; }
     public string? ImportedTargetTopologyHint { get; init; }
     public bool CalibrationRequired { get; init; } = true;
+    public bool PinsInitialized { get; init; }
     public int? PinnedWidth { get; init; }
     public int? PinnedHeight { get; init; }
     public int? PinnedRefreshRate { get; init; }
@@ -42,6 +43,8 @@ public sealed record ControlSettings
     public string ProviderId { get; init; } = "home-assistant";
     public string BaseUrl { get; init; } = string.Empty;
     public bool AllowUntrustedCertificate { get; init; }
+    public bool ConnectionVerified { get; init; }
+    public bool PowerVerified { get; init; }
     public string? PowerEntityId { get; init; }
     public string? StateEntityId { get; init; }
     [JsonExtensionData] public Dictionary<string, JsonElement> ExtensionData { get; init; } = new(StringComparer.Ordinal);
@@ -53,6 +56,8 @@ public sealed record InputSettings
     public string? SourceEntityId { get; init; }
     public string? SourceName { get; init; }
     public string? RemoteEntityId { get; init; }
+    public string? RemoteEntityName { get; init; }
+    public bool SelectionVerified { get; init; }
     public string? RemoteCommand { get; init; }
     public string? ScriptService { get; init; }
     public int TclHdmiNumber { get; init; } = 1;

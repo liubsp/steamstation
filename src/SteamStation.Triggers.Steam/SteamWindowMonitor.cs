@@ -72,10 +72,13 @@ public sealed class NativeSteamWindowObservationSource : ISteamWindowObservation
         if (hooks.Any(hook => hook == IntPtr.Zero)) { foreach (IntPtr hook in hooks) if (hook != IntPtr.Zero) UnhookWinEvent(hook); throw new Win32Exception(Marshal.GetLastWin32Error()); }
         return new Registration(hooks, callback);
     }
-    private sealed class Registration(IntPtr[] hooks, WinEventDelegate callback) : IDisposable
+    private sealed class Registration : IDisposable
     {
-        private IntPtr[] _hooks = hooks; private readonly WinEventDelegate _callback = callback;
-        public void Dispose() { foreach (IntPtr hook in _hooks) if (hook != IntPtr.Zero) UnhookWinEvent(hook); _hooks = []; GC.KeepAlive(_callback); }
+        private IntPtr[] _hooks;
+        private readonly WinEventDelegate _callback;
+        private GCHandle _callbackHandle;
+        public Registration(IntPtr[] hooks, WinEventDelegate callback) { _hooks = hooks; _callback = callback; _callbackHandle = GCHandle.Alloc(callback, GCHandleType.Normal); }
+        public void Dispose() { foreach (IntPtr hook in _hooks) if (hook != IntPtr.Zero) UnhookWinEvent(hook); _hooks = []; if (_callbackHandle.IsAllocated) _callbackHandle.Free(); GC.KeepAlive(_callback); }
     }
     private delegate void WinEventDelegate(IntPtr hook, uint eventType, IntPtr window, int objectId, int childId, uint threadId, uint eventTime);
     [DllImport("user32.dll", SetLastError = true)] private static extern IntPtr SetWinEventHook(uint eventMin, uint eventMax, IntPtr module, WinEventDelegate callback, uint processId, uint threadId, uint flags);

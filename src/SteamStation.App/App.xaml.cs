@@ -32,6 +32,8 @@ public partial class App : Application, IDisposable
     private Task? _steamMonitorTask;
     private CancellationTokenSource? _steamMonitorCancellation;
     private readonly SemaphoreSlim _steamMonitorGate = new(1, 1);
+    private StationMode? _manualMode;
+    private DateTimeOffset _manualModeSuppressUntil;
 
     internal IServiceProvider Services => _services;
     internal IntPtr WindowHandle => _window is null ? IntPtr.Zero : WindowNative.GetWindowHandle(_window);
@@ -81,6 +83,11 @@ public partial class App : Application, IDisposable
             _tray.Start();
             logger.Info("ApplicationStarted");
             AppSettings settings = await _services.GetRequiredService<ISettingsStore>().LoadAsync();
+            if (settings.General.MonitorSteamAutomatically && !IsSetupReady(settings))
+            {
+                settings = settings with { General = settings.General with { MonitorSteamAutomatically = false } };
+                await _services.GetRequiredService<ISettingsStore>().SaveAsync(settings);
+            }
             await SetSteamMonitoringAsync(settings.General.MonitorSteamAutomatically);
 
             ActivationRequest request = ActivationCommandRouter.Route(args.Arguments);
@@ -138,7 +145,9 @@ public partial class App : Application, IDisposable
                     ApplicationVisualState detected = change.State == TriggerStableState.Active ? ApplicationVisualState.TargetActive : ApplicationVisualState.Desktop;
                     ApplicationVisualState state = _services.GetRequiredService<TrayStateController>().Set(detected);
                     _tray?.Update(state, change.State == TriggerStableState.Active ? "Steam Big Picture active" : "Steam Big Picture inactive");
-                    _ = RunAutomationAsync(change.State == TriggerStableState.Active ? StationMode.Target : StationMode.Desktop);
+                    StationMode mode = change.State == TriggerStableState.Active ? StationMode.Target : StationMode.Desktop;
+                    if (_manualMode == mode && DateTimeOffset.UtcNow < _manualModeSuppressUntil) return;
+                    _ = RunAutomationAsync(mode);
                 });
             }
         }
@@ -176,7 +185,7 @@ public partial class App : Application, IDisposable
         ISettingsStore store = _services.GetRequiredService<ISettingsStore>();
         AppSettings settings = await store.LoadAsync();
         bool enabled = !settings.General.MonitorSteamAutomatically;
-        if (enabled && (settings.Displays.CalibrationRequired || string.IsNullOrWhiteSpace(settings.Displays.TargetDisplayId) || string.IsNullOrWhiteSpace(settings.Control.BaseUrl) || string.IsNullOrWhiteSpace(settings.Control.PowerEntityId) || string.IsNullOrWhiteSpace(settings.Input.RemoteEntityId) || settings.Input.ProviderId != "tcl-google-tv"))
+        if (enabled && !IsSetupReady(settings))
         {
             _window?.ShowMessage("Finish Displays and Play screen control before enabling automatic switching.");
             return;
@@ -186,27 +195,42 @@ public partial class App : Application, IDisposable
         _window?.UpdateSteamMonitoringPreference(enabled);
     }
 
+    private static bool IsSetupReady(AppSettings settings) =>
+        !settings.Displays.CalibrationRequired && !string.IsNullOrWhiteSpace(settings.Displays.TargetDisplayId) &&
+        !string.IsNullOrWhiteSpace(settings.Control.BaseUrl) && !string.IsNullOrWhiteSpace(settings.Control.PowerEntityId) && settings.Control.ConnectionVerified && settings.Control.PowerVerified &&
+        !string.IsNullOrWhiteSpace(settings.Input.RemoteEntityId) && settings.Input.ProviderId == "tcl-google-tv" && settings.Input.SelectionVerified;
+
     internal async Task StartPlayModeAsync()
     {
-        await global::Windows.System.Launcher.LaunchUriAsync(new Uri("steam://open/bigpicture"));
-        AppSettings settings = await _services.GetRequiredService<ISettingsStore>().LoadAsync();
-        if (!settings.General.MonitorSteamAutomatically) await RunAutomationAsync(StationMode.Target);
+        _manualMode = StationMode.Target; _manualModeSuppressUntil = DateTimeOffset.UtcNow.AddMinutes(2);
+        try { Task launch = global::Windows.System.Launcher.LaunchUriAsync(new Uri("steam://open/bigpicture")).AsTask(); await Task.WhenAny(launch, Task.Delay(750)); await RunAutomationAsync(StationMode.Target); }
+        finally { _manualModeSuppressUntil = DateTimeOffset.UtcNow.AddSeconds(5); }
     }
 
     internal async Task ReturnToDesktopAsync()
     {
-        await global::Windows.System.Launcher.LaunchUriAsync(new Uri("steam://close/bigpicture"));
-        AppSettings settings = await _services.GetRequiredService<ISettingsStore>().LoadAsync();
-        if (!settings.General.MonitorSteamAutomatically) await RunAutomationAsync(StationMode.Desktop);
+        _manualMode = StationMode.Desktop; _manualModeSuppressUntil = DateTimeOffset.UtcNow.AddMinutes(2);
+        try { Task launch = global::Windows.System.Launcher.LaunchUriAsync(new Uri("steam://close/bigpicture")).AsTask(); await Task.WhenAny(launch, Task.Delay(750)); await RunAutomationAsync(StationMode.Desktop); }
+        finally { _manualModeSuppressUntil = DateTimeOffset.UtcNow.AddSeconds(5); }
     }
     private async Task RunAutomationAsync(StationMode mode)
     {
         _tray?.Update(_services.GetRequiredService<TrayStateController>().Set(ApplicationVisualState.Transition), mode == StationMode.Target ? "Entering play mode" : "Returning to desktop");
+        _window?.UpdateMessage(mode == StationMode.Target ? "Entering Play mode..." : "Entering Desktop mode...");
         TransitionResult result = await _services.GetRequiredService<AutomationService>().RequestAsync(mode);
+        if (result.Success)
+        {
+            ISettingsStore store = _services.GetRequiredService<ISettingsStore>();
+            AppSettings verified = await store.LoadAsync();
+            verified = verified with { Control = verified.Control with { ConnectionVerified = true, PowerVerified = true }, Input = verified.Input with { SelectionVerified = true } };
+            await store.SaveAsync(verified);
+            if (_window is not null) await _window.RefreshSetupStatusAsync();
+        }
         if (result.Success && mode == StationMode.Target && !await SteamBigPictureWindowActivator.MaximizeAndFocusAsync(TimeSpan.FromSeconds(15)))
             result = new(false, mode, TransitionStage.Failed, "Play mode is active, but Steam Big Picture could not be maximized and focused.");
         ApplicationVisualState state = result.Success ? mode == StationMode.Target ? ApplicationVisualState.TargetActive : ApplicationVisualState.Desktop : ApplicationVisualState.Error;
         _tray?.Update(_services.GetRequiredService<TrayStateController>().Set(state), result.Message);
+        _window?.UpdateMessage(result.Message);
     }
 
     private async Task ShutdownAsync()

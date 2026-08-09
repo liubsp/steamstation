@@ -29,10 +29,15 @@ public sealed class WindowsDisplayController : IDisplayController
             ?? throw new InvalidOperationException("The selected play screen is not connected.");
         NativeDisplay[] desiredDisplays = mode == StationMode.Target ? [play] : connected.Where(display => !string.Equals(display.StableId, expectedDisplayId, StringComparison.OrdinalIgnoreCase)).ToArray();
         var enabledPaths = new HashSet<int>();
-        foreach (NativeDisplay display in desiredDisplays)
+        var usedSources = new HashSet<(Native.LUID AdapterId, uint SourceId)>();
+        foreach (NativeDisplay display in desiredDisplays.OrderByDescending(display => display.Active))
         {
-            int pathIndex = Enumerable.Range(0, topology.Paths.Length).Where(index => PathMatches(topology.Paths[index], display)).OrderByDescending(index => (topology.Paths[index].flags & 1) != 0).FirstOrDefault(-1);
+            int pathIndex = Enumerable.Range(0, topology.Paths.Length)
+                .Where(index => PathMatches(topology.Paths[index], display))
+                .OrderByDescending(index => (topology.Paths[index].flags & 1) != 0)
+                .FirstOrDefault(index => usedSources.Add((topology.Paths[index].sourceInfo.adapterId, topology.Paths[index].sourceInfo.id)), -1);
             if (pathIndex >= 0) enabledPaths.Add(pathIndex);
+            else throw new InvalidOperationException($"Windows has no independent display path available for {display.FriendlyName}.");
         }
         if (enabledPaths.Count == 0) throw new InvalidOperationException(mode == StationMode.Target ? "The selected play screen has no usable Windows display path." : "No desktop screen is connected besides the selected play screen.");
         for (int index = 0; index < topology.Paths.Length; index++)
@@ -57,6 +62,43 @@ public sealed class WindowsDisplayController : IDisplayController
             await Task.Delay(TimeSpan.FromMilliseconds(500), cancellationToken).ConfigureAwait(false);
         }
         throw new InvalidOperationException("Windows did not settle on the requested display layout. Press Win+P to recover manually.");
+    }
+
+    public async Task EnableAsync(string displayId, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        DisplayTopology topology = QueryTopology();
+        NativeDisplay[] connected = QueryDisplays().Where(display => display.Connected).ToArray();
+        NativeDisplay requested = connected.SingleOrDefault(display => string.Equals(display.StableId, displayId, StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidOperationException("The selected play screen is not connected.");
+        NativeDisplay[] desiredDisplays = connected.Where(display => display.Active || string.Equals(display.StableId, displayId, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var enabledPaths = new HashSet<int>();
+        var usedSources = new HashSet<(Native.LUID AdapterId, uint SourceId)>();
+        foreach (NativeDisplay display in desiredDisplays.OrderByDescending(display => display.Active))
+        {
+            int pathIndex = Enumerable.Range(0, topology.Paths.Length)
+                .Where(index => PathMatches(topology.Paths[index], display))
+                .OrderByDescending(index => (topology.Paths[index].flags & 1) != 0)
+                .FirstOrDefault(index => usedSources.Add((topology.Paths[index].sourceInfo.adapterId, topology.Paths[index].sourceInfo.id)), -1);
+            if (pathIndex < 0) throw new InvalidOperationException($"Windows has no independent display path available for {display.FriendlyName}.");
+            enabledPaths.Add(pathIndex);
+        }
+        for (int index = 0; index < topology.Paths.Length; index++)
+        {
+            Native.DISPLAYCONFIG_PATH_INFO path = topology.Paths[index];
+            path.flags = enabledPaths.Contains(index) ? 1u : 0u;
+            topology.Paths[index] = path;
+        }
+        int result = Native.SetDisplayConfig((uint)topology.Paths.Length, topology.Paths, (uint)topology.Modes.Length, topology.Modes, 0x20u | 0x80u | 0x200u | 0x400u);
+        if (result != 0) throw new Win32Exception(result, "The Play screen could not be enabled alongside the active screens.");
+        var expected = desiredDisplays.Select(display => display.StableId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        for (int attempt = 0; attempt < 20; attempt++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (QueryDisplays().Where(display => display.Active).Select(display => display.StableId).ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(expected)) return;
+            await Task.Delay(250, cancellationToken).ConfigureAwait(false);
+        }
+        throw new InvalidOperationException("The Play screen did not become active alongside the existing screens.");
     }
     private async Task RestoreSnapshotAsync(NativeDisplay display, CancellationToken cancellationToken)
     {
@@ -132,7 +174,9 @@ public sealed class WindowsDisplayController : IDisplayController
             var modes = new List<DisplayQuality>(); DisplayQuality? current = null;
             var currentMode = new Native.DEVMODE { dmSize = (short)Marshal.SizeOf<Native.DEVMODE>() };
             if (active && Native.EnumDisplaySettings(source.viewGdiDeviceName, Native.ENUM_CURRENT_SETTINGS, ref currentMode)) { current = new(currentMode.dmPelsWidth, currentMode.dmPelsHeight, (int)currentMode.dmDisplayFrequency, false); modes.Add(current); }
-            for (int index = 0; ; index++)
+            // An inactive QDC_ALL_PATHS target can share the active source's GDI name.
+            // Enumerating that source would incorrectly expose another monitor's modes.
+            for (int index = 0; active; index++)
             {
                 var mode = new Native.DEVMODE { dmSize = (short)Marshal.SizeOf<Native.DEVMODE>() };
                 if (!Native.EnumDisplaySettings(source.viewGdiDeviceName, index, ref mode)) break;

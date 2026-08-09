@@ -11,6 +11,7 @@ public interface IDisplayController
 {
     Task<IReadOnlyList<DisplayEndpoint>> EnumerateAsync(CancellationToken cancellationToken = default);
     Task SwitchAsync(StationMode mode, string expectedDisplayId, CancellationToken cancellationToken);
+    Task EnableAsync(string displayId, CancellationToken cancellationToken) => throw new NotSupportedException("Enabling an additional display is not supported.");
     Task<DisplayQuality> EnsurePinnedQualityAsync(string displayId, DisplayQualityPin pins, CancellationToken cancellationToken);
     Task ParkPointerAsync(CancellationToken cancellationToken);
 }

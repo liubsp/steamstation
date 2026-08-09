@@ -72,6 +72,15 @@ internal sealed class AutomationService : IDisposable
         catch (Exception exception) when (exception is not OperationCanceledException) { return new(false, exception.Message); }
     }
 
+    public async Task<PowerResult> TestPowerOnAsync(AppSettings settings, CancellationToken token = default)
+    {
+        if (!Uri.TryCreate(settings.Control.BaseUrl, UriKind.Absolute, out Uri? uri) || string.IsNullOrWhiteSpace(settings.Control.PowerEntityId)) return new(false, "unknown", "Configure Home Assistant and select a remote first.");
+        using var transport = new HomeAssistantTransport(new HttpClient(HomeAssistantHttpHandler.Create(uri, settings.Control.AllowUntrustedCertificate)), uri, _secrets);
+        using var graph = new ProviderGraph(transport, new HomeAssistantPowerProvider(transport, settings.Control.PowerEntityId, settings.Control.StateEntityId, CreatePowerOnPolicy(settings)), new NullInputProvider());
+        try { return await graph.Power.TurnOnAsync(token).ConfigureAwait(false); }
+        catch (Exception exception) when (exception is not OperationCanceledException) { return new(false, "unknown", exception.Message); }
+    }
+
     private bool TryCreateGraph(AppSettings settings, out ProviderGraph? graph, out string? error)
     {
         graph = null;
