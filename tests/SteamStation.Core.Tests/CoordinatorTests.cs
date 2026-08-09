@@ -44,7 +44,7 @@ public sealed class CoordinatorTests
     {
         public Task<IReadOnlyList<DisplayEndpoint>> EnumerateAsync(CancellationToken token = default) => Task.FromResult<IReadOnlyList<DisplayEndpoint>>([]);
         public Task SwitchAsync(StationMode mode, string id, CancellationToken token) { calls.Add(mode == StationMode.Target ? "target" : "desktop"); return Task.CompletedTask; }
-        public Task<DisplayQuality> EnsureMinimumQualityAsync(string id, DisplayQuality minimum, DisplayQualityPolicy policy, CancellationToken token) { calls.Add("quality"); return Task.FromResult(minimum); }
+        public Task<DisplayQuality> EnsurePinnedQualityAsync(string id, DisplayQualityPin pins, CancellationToken token) { calls.Add("quality"); return Task.FromResult(new DisplayQuality(pins.Width ?? 1920, pins.Height ?? 1080, pins.RefreshRate ?? 60, pins.Hdr ?? false)); }
         public Task ParkPointerAsync(CancellationToken token) { calls.Add("pointer"); return Task.CompletedTask; }
     }
     private sealed class Power(List<string> calls) : IPowerProvider

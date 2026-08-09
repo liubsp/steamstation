@@ -28,10 +28,9 @@ public static class SettingsValidator
         if (settings.General is null || settings.Displays is null || settings.Control is null || settings.Input is null || settings.Timings is null)
             return new(["Settings sections cannot be null."]);
         if (settings.SchemaVersion != AppSettings.CurrentSchemaVersion) errors.Add("Unsupported settings schema version.");
-        if (settings.General.EnterDebounceMilliseconds is < 0 or > 60000) errors.Add("Enter debounce must be between 0 and 60000 milliseconds.");
-        if (settings.General.ExitDebounceMilliseconds is < 0 or > 60000) errors.Add("Exit debounce must be between 0 and 60000 milliseconds.");
-        if (settings.Displays.MinimumWidth < 640 || settings.Displays.MinimumHeight < 480) errors.Add("Minimum display resolution is invalid.");
-        if (settings.Displays.MinimumRefreshRate is < 24 or > 1000) errors.Add("Minimum refresh rate is invalid.");
+        if ((settings.Displays.PinnedWidth is null) != (settings.Displays.PinnedHeight is null)) errors.Add("Pinned display resolution must include both width and height.");
+        if (settings.Displays.PinnedWidth is { } width && width < 640 || settings.Displays.PinnedHeight is { } height && height < 480) errors.Add("Pinned display resolution is invalid.");
+        if (settings.Displays.PinnedRefreshRate is { } refresh && refresh is < 24 or > 1000) errors.Add("Pinned refresh rate is invalid.");
         if (!string.IsNullOrWhiteSpace(settings.Control.BaseUrl) &&
             (!Uri.TryCreate(settings.Control.BaseUrl, UriKind.Absolute, out Uri? uri) || uri.Scheme is not ("http" or "https") || !string.IsNullOrEmpty(uri.UserInfo)))
             errors.Add("Control URL must be an absolute HTTP or HTTPS URL.");

@@ -19,11 +19,11 @@ public sealed class LiveDisplayCycleTests
             await controller.SwitchAsync(StationMode.Target, target, default);
             DisplayEndpoint active = (await controller.EnumerateAsync()).Single(display => display.Active);
             DisplayQuality current = active.Modes[0];
-            DisplayQuality verified = await controller.EnsureMinimumQualityAsync(target, current, new(true, true, true, true), default);
+            DisplayQuality verified = await controller.EnsurePinnedQualityAsync(target, new(current.Width, current.Height, current.RefreshRate, current.Hdr), default);
             Assert.Equal(current.Width, verified.Width); Assert.Equal(current.Height, verified.Height); Assert.Equal(current.RefreshRate, verified.RefreshRate);
             await controller.ParkPointerAsync(default);
         }
-        finally { await controller.SwitchAsync(StationMode.Desktop, desk, default); }
+        finally { await controller.SwitchAsync(StationMode.Desktop, target, default); }
         DisplayEndpoint desktopAfter = (await controller.EnumerateAsync()).Single(display => display.Active && display.StableId == desk);
         Assert.Equal(desktopBefore.Width, desktopAfter.Modes[0].Width); Assert.Equal(desktopBefore.Height, desktopAfter.Modes[0].Height); Assert.Equal(desktopBefore.RefreshRate, desktopAfter.Modes[0].RefreshRate); Assert.Equal(desktopBefore.Hdr, desktopAfter.Modes[0].Hdr);
     }

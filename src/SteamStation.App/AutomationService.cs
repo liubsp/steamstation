@@ -38,8 +38,8 @@ internal sealed class AutomationService : IDisposable
             if (!TryCreateGraph(settings, out ProviderGraph? graph, out string? configurationError))
             {
                 if (mode == StationMode.Target) return new(false, mode, TransitionStage.Failed, configurationError!);
-                if (settings.Displays.CalibrationRequired || string.IsNullOrWhiteSpace(settings.Displays.DesktopDisplayId)) return new(false, mode, TransitionStage.Failed, "Complete display calibration before using Return to desktop.");
-                await _displays.SwitchAsync(StationMode.Desktop, settings.Displays.DesktopDisplayId, next.Token).ConfigureAwait(false);
+                if (settings.Displays.CalibrationRequired || string.IsNullOrWhiteSpace(settings.Displays.TargetDisplayId)) return new(false, mode, TransitionStage.Failed, "Select a play screen before using Return to desktop.");
+                await _displays.SwitchAsync(StationMode.Desktop, settings.Displays.TargetDisplayId, next.Token).ConfigureAwait(false);
                 result = new(true, StationMode.Desktop, TransitionStage.Completed, "Desktop restored. TV shutdown was skipped because device control is not configured.");
             }
             else

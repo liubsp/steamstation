@@ -38,7 +38,7 @@ public sealed class CoordinatorReliabilityTests
     {
         public Task<IReadOnlyList<DisplayEndpoint>> EnumerateAsync(CancellationToken token = default) => Task.FromResult<IReadOnlyList<DisplayEndpoint>>([]);
         public Task SwitchAsync(StationMode mode, string id, CancellationToken token) { calls.Add(mode == StationMode.Desktop ? "desktop" : "target"); return Task.CompletedTask; }
-        public Task<DisplayQuality> EnsureMinimumQualityAsync(string id, DisplayQuality minimum, DisplayQualityPolicy policy, CancellationToken token) => Task.FromResult(minimum);
+        public Task<DisplayQuality> EnsurePinnedQualityAsync(string id, DisplayQualityPin pins, CancellationToken token) => Task.FromResult(new DisplayQuality(pins.Width ?? 1920, pins.Height ?? 1080, pins.RefreshRate ?? 60, pins.Hdr ?? false));
         public Task ParkPointerAsync(CancellationToken token) => Task.CompletedTask;
     }
     private sealed class BlockingDisplay(List<string> calls) : IDisplayController
@@ -47,7 +47,7 @@ public sealed class CoordinatorReliabilityTests
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public Task<IReadOnlyList<DisplayEndpoint>> EnumerateAsync(CancellationToken token = default) => Task.FromResult<IReadOnlyList<DisplayEndpoint>>([]);
         public async Task SwitchAsync(StationMode mode, string id, CancellationToken token) { int current = Interlocked.Increment(ref _concurrent); MaximumConcurrent = Math.Max(MaximumConcurrent, current); calls.Add(mode == StationMode.Desktop ? "desktop" : "target"); try { if (mode == StationMode.Target) { Started.TrySetResult(); await Task.Delay(Timeout.InfiniteTimeSpan, token); } } finally { Interlocked.Decrement(ref _concurrent); } }
-        public Task<DisplayQuality> EnsureMinimumQualityAsync(string id, DisplayQuality minimum, DisplayQualityPolicy policy, CancellationToken token) => Task.FromResult(minimum);
+        public Task<DisplayQuality> EnsurePinnedQualityAsync(string id, DisplayQualityPin pins, CancellationToken token) => Task.FromResult(new DisplayQuality(pins.Width ?? 1920, pins.Height ?? 1080, pins.RefreshRate ?? 60, pins.Hdr ?? false));
         public Task ParkPointerAsync(CancellationToken token) => Task.CompletedTask;
     }
     private sealed class Power(List<string> calls, bool failOff = false) : IPowerProvider

@@ -22,8 +22,6 @@ public sealed record GeneralSettings
     public bool StartAutomaticallyWhenSignedIn { get; init; }
     public bool ShowNotifications { get; init; } = true;
     public bool SetupCompleted { get; init; }
-    public int EnterDebounceMilliseconds { get; init; } = 2000;
-    public int ExitDebounceMilliseconds { get; init; } = 3000;
 }
 
 public sealed record DisplaySettings
@@ -33,14 +31,10 @@ public sealed record DisplaySettings
     public string? ImportedDesktopTopologyHint { get; init; }
     public string? ImportedTargetTopologyHint { get; init; }
     public bool CalibrationRequired { get; init; } = true;
-    public int MinimumWidth { get; init; } = 3840;
-    public int MinimumHeight { get; init; } = 2160;
-    public int MinimumRefreshRate { get; init; } = 120;
-    public bool RequireHdrWhenAvailable { get; init; } = true;
-    public bool NeverLowerWidth { get; init; } = true;
-    public bool NeverLowerHeight { get; init; } = true;
-    public bool NeverLowerRefreshRate { get; init; } = true;
-    public bool NeverDisableHdr { get; init; } = true;
+    public int? PinnedWidth { get; init; }
+    public int? PinnedHeight { get; init; }
+    public int? PinnedRefreshRate { get; init; }
+    public bool? PinnedHdr { get; init; }
 }
 
 public sealed record ControlSettings

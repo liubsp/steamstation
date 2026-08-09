@@ -6,23 +6,11 @@ namespace SteamStation.Core.Tests;
 public sealed class TrayStateControllerTests
 {
     [Fact]
-    public void TogglePauseRestoresPriorStableState()
+    public void TracksLatestVisualState()
     {
         var controller = new TrayStateController();
-        controller.Set(ApplicationVisualState.TargetActive);
-
-        Assert.Equal(ApplicationVisualState.Paused, controller.TogglePause());
-        Assert.Equal(ApplicationVisualState.TargetActive, controller.TogglePause());
-    }
-
-    [Fact]
-    public void TransitionDoesNotReplaceLastStableState()
-    {
-        var controller = new TrayStateController();
-        controller.Set(ApplicationVisualState.TargetActive);
-        controller.Set(ApplicationVisualState.Transition);
-
-        controller.TogglePause();
-        Assert.Equal(ApplicationVisualState.TargetActive, controller.TogglePause());
+        Assert.Equal(ApplicationVisualState.TargetActive, controller.Set(ApplicationVisualState.TargetActive));
+        Assert.Equal(ApplicationVisualState.Transition, controller.Set(ApplicationVisualState.Transition));
+        Assert.Equal(ApplicationVisualState.Desktop, controller.Set(ApplicationVisualState.Desktop));
     }
 }

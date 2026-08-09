@@ -1,27 +1,15 @@
-# Version 1 providers
+# Supported integrations
 
-Only implemented and compatible providers appear in setup.
+The settings UI exposes only integrations verified for this product flow.
 
-| Role | Shipped choices |
-|---|---|
-| Trigger | Steam Big Picture window detection |
-| Display | Native Windows calibrated two-display switching |
-| Transport | Home Assistant REST API |
-| Power/state | Discovered Home Assistant `remote` and/or `media_player` |
-| Input | Unchanged, HA source, HA script, generic Android TV keys, TCL Google TV navigation |
-| Pointer | Unchanged, active-display bottom-right |
+| Role | Supported implementation |
+| --- | --- |
+| Steam trigger | Visible Steam Big Picture window detection |
+| Display control | Native Windows `SetDisplayConfig` topology control |
+| Power, readiness, and input | One Home Assistant discovered `remote.*` entity used by Google TV (TCL) |
+| Input selection | TCL Google TV remote-key HDMI sequence |
+| Pointer | Native Windows pointer placement |
 
-Provider descriptors have stable IDs, schema versions, capabilities, typed
-configuration, validation, and optional tests. The coordinator consumes
-capabilities and never branches on brands or Home Assistant entity domains.
-TCL and Google TV behavior remains in their respective provider projects.
+Home Assistant entity IDs are discovered from the configured instance and selected by the user; names such as `remote.living_room_tv` are never hard-coded. The access token is a Home Assistant Long-Lived Access Token stored with current-user DPAPI.
 
-The TCL provider's acceptance oracle is `HOME`, wait, `F3`, wait for the
-overlay, then `3 + (HDMI number - 1)` right presses, followed by center/OK.
-Those three initial presses cross the Google TV Home entries before HDMI 1;
-each later HDMI socket adds one press. All delays are configurable.
-
-Settled power-off accepts only `off` or `standby` continuously for the stability
-window. `unavailable`, `unknown`, an empty state, or a request failure is not
-evidence that the TV is off. A return to an active state resets stability and
-allows only bounded retries.
+No generic Google TV, media-player source selection, ADB, or no-op input choice is advertised. Additional strategies should appear only after implementation and device verification.

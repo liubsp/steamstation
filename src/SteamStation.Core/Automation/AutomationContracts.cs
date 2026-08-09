@@ -11,12 +11,16 @@ public interface IDisplayController
 {
     Task<IReadOnlyList<DisplayEndpoint>> EnumerateAsync(CancellationToken cancellationToken = default);
     Task SwitchAsync(StationMode mode, string expectedDisplayId, CancellationToken cancellationToken);
-    Task<DisplayQuality> EnsureMinimumQualityAsync(string displayId, DisplayQuality minimum, DisplayQualityPolicy policy, CancellationToken cancellationToken);
+    Task<DisplayQuality> EnsurePinnedQualityAsync(string displayId, DisplayQualityPin pins, CancellationToken cancellationToken);
     Task ParkPointerAsync(CancellationToken cancellationToken);
 }
 
-public sealed record DisplayEndpoint(string StableId, string FriendlyName, bool Active, bool Primary, IReadOnlyList<DisplayQuality> Modes);
+public sealed record DisplayEndpoint(string StableId, string FriendlyName, bool Active, bool Primary, IReadOnlyList<DisplayQuality> Modes, DisplayQuality? Current = null, bool HdrSupported = false);
 public sealed record DisplayQualityPolicy(bool PreserveWidth, bool PreserveHeight, bool PreserveRefreshRate, bool PreserveHdr);
+public sealed record DisplayQualityPin(int? Width, int? Height, int? RefreshRate, bool? Hdr)
+{
+    public bool IsEmpty => Width is null && Height is null && RefreshRate is null && Hdr is null;
+}
 public sealed record DisplayQuality(int Width, int Height, int RefreshRate, bool Hdr)
 {
     public bool Meets(DisplayQuality minimum) => Width >= minimum.Width && Height >= minimum.Height && RefreshRate >= minimum.RefreshRate && (!minimum.Hdr || Hdr);
@@ -75,7 +79,7 @@ public sealed class StationCoordinator : IDisposable
 
     private async Task<TransitionResult> EnterAsync(AppSettings settings, CancellationToken token)
     {
-        RequireCalibration(settings);
+        RequirePlayScreen(settings);
         bool powered = false;
         try
         {
@@ -89,7 +93,7 @@ public sealed class StationCoordinator : IDisposable
             Report(TransitionStage.SwitchingDisplay, "Switching to the play display.");
             await _displays.SwitchAsync(StationMode.Target, settings.Displays.TargetDisplayId!, token).ConfigureAwait(false);
             Report(TransitionStage.ApplyingQuality, "Checking display quality.");
-            await _displays.EnsureMinimumQualityAsync(settings.Displays.TargetDisplayId!, new(settings.Displays.MinimumWidth, settings.Displays.MinimumHeight, settings.Displays.MinimumRefreshRate, settings.Displays.RequireHdrWhenAvailable), new(settings.Displays.NeverLowerWidth, settings.Displays.NeverLowerHeight, settings.Displays.NeverLowerRefreshRate, settings.Displays.NeverDisableHdr), token).ConfigureAwait(false);
+            await _displays.EnsurePinnedQualityAsync(settings.Displays.TargetDisplayId!, new(settings.Displays.PinnedWidth, settings.Displays.PinnedHeight, settings.Displays.PinnedRefreshRate, settings.Displays.PinnedHdr), token).ConfigureAwait(false);
             Report(TransitionStage.ParkingPointer, "Parking the pointer.");
             await _displays.ParkPointerAsync(token).ConfigureAwait(false);
             CurrentMode = StationMode.Target;
@@ -101,7 +105,7 @@ public sealed class StationCoordinator : IDisposable
             if (powered)
             {
                 using var recovery = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-                try { await _displays.SwitchAsync(StationMode.Desktop, settings.Displays.DesktopDisplayId!, recovery.Token).ConfigureAwait(false); CurrentMode = StationMode.Desktop; }
+                try { await _displays.SwitchAsync(StationMode.Desktop, settings.Displays.TargetDisplayId!, recovery.Token).ConfigureAwait(false); CurrentMode = StationMode.Desktop; }
                 catch (Exception exception) { _notifications.Report(TransitionStage.Failed, "Automatic desktop recovery failed: " + exception.Message, true); }
                 try { await _power.TurnOffAsync(recovery.Token).ConfigureAwait(false); } catch (Exception) { }
             }
@@ -111,9 +115,9 @@ public sealed class StationCoordinator : IDisposable
 
     private async Task<TransitionResult> LeaveAsync(AppSettings settings, CancellationToken token)
     {
-        RequireCalibration(settings);
+        RequirePlayScreen(settings);
         Report(TransitionStage.RestoringDesktop, "Restoring the desktop display.");
-        await _displays.SwitchAsync(StationMode.Desktop, settings.Displays.DesktopDisplayId!, token).ConfigureAwait(false);
+        await _displays.SwitchAsync(StationMode.Desktop, settings.Displays.TargetDisplayId!, token).ConfigureAwait(false);
         CurrentMode = StationMode.Desktop;
         Report(TransitionStage.PoweringOff, "Turning off the TV.");
         PowerResult result = new(false, "unknown", "TV shutdown was not verified.");
@@ -130,9 +134,9 @@ public sealed class StationCoordinator : IDisposable
     public void Dispose() { _transition?.Cancel(); _transition?.Dispose(); _serial.Dispose(); }
 
     private void Report(TransitionStage stage, string message) => _notifications.Report(stage, message);
-    private static void RequireCalibration(AppSettings settings)
+    private static void RequirePlayScreen(AppSettings settings)
     {
-        if (settings.Displays.CalibrationRequired || string.IsNullOrWhiteSpace(settings.Displays.DesktopDisplayId) || string.IsNullOrWhiteSpace(settings.Displays.TargetDisplayId))
-            throw new InvalidOperationException("Complete display calibration before enabling automatic switching.");
+        if (settings.Displays.CalibrationRequired || string.IsNullOrWhiteSpace(settings.Displays.TargetDisplayId))
+            throw new InvalidOperationException("Select a play screen before enabling automatic switching.");
     }
 }

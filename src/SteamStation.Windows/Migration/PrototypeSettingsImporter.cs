@@ -37,10 +37,10 @@ public sealed class PrototypeSettingsImporter
                 ImportedDesktopTopologyHint = GetString(root, "DesktopDisplayTopology"),
                 ImportedTargetTopologyHint = GetString(root, "TvDisplayTopology"),
                 CalibrationRequired = true,
-                MinimumWidth = GetInt(root, "TvWidth", 3840),
-                MinimumHeight = GetInt(root, "TvHeight", 2160),
-                MinimumRefreshRate = GetInt(root, "TvRefreshRate", 120),
-                RequireHdrWhenAvailable = GetBool(root, "TvHdrEnabled", true),
+                PinnedWidth = GetInt(root, "TvWidth", 3840),
+                PinnedHeight = GetInt(root, "TvHeight", 2160),
+                PinnedRefreshRate = GetInt(root, "TvRefreshRate", 120),
+                PinnedHdr = GetBool(root, "TvHdrEnabled", true),
             },
             Control = new ControlSettings
             {

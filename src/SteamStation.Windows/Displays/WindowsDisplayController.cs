@@ -11,35 +11,53 @@ public sealed class WindowsDisplayController : IDisplayController
     public Task<IReadOnlyList<DisplayEndpoint>> EnumerateAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        IReadOnlyList<DisplayEndpoint> result = QueryDisplays().Where(display => display.Connected).Select(display => new DisplayEndpoint(display.StableId, display.FriendlyName, display.Active, display.Primary, display.Modes)).ToArray();
+        IReadOnlyList<DisplayEndpoint> result = QueryDisplays().Where(display => display.Connected).Select(display => new DisplayEndpoint(display.StableId, display.FriendlyName, display.Active, display.Primary, display.Modes, display.Current, display.HdrSupported)).ToArray();
         return Task.FromResult(result);
     }
 
     public async Task SwitchAsync(StationMode mode, string expectedDisplayId, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        NativeDisplay? activeBefore = QueryDisplays().SingleOrDefault(display => display.Active);
-        if (activeBefore?.Current is DisplayQuality beforeQuality) lock (_snapshotLock) _snapshots[activeBefore.StableId] = beforeQuality;
+        NativeDisplay[] before = QueryDisplays().Where(display => display.Active).ToArray();
+        lock (_snapshotLock)
+            foreach (NativeDisplay display in before)
+                if (display.Current is DisplayQuality quality) _snapshots[display.StableId] = quality;
+
         DisplayTopology topology = QueryTopology();
         NativeDisplay[] connected = QueryDisplays().Where(display => display.Connected).ToArray();
-        if (connected.Length != 2) throw new InvalidOperationException($"Exactly two connected screens are required; found {connected.Length}.");
-        NativeDisplay selected = connected.SingleOrDefault(display => string.Equals(display.StableId, expectedDisplayId, StringComparison.OrdinalIgnoreCase))
-            ?? throw new InvalidOperationException("The calibrated screen is no longer connected. Run display calibration again.");
-        int selectedPath = Array.FindIndex(topology.Paths, path => PathMatches(path, selected));
-        if (selectedPath < 0) throw new InvalidOperationException("Windows did not expose a usable path for the calibrated screen.");
-        for (int index = 0; index < topology.Paths.Length; index++) { Native.DISPLAYCONFIG_PATH_INFO path = topology.Paths[index]; path.flags = index == selectedPath ? 1u : 0u; topology.Paths[index] = path; }
+        NativeDisplay play = connected.SingleOrDefault(display => string.Equals(display.StableId, expectedDisplayId, StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidOperationException("The selected play screen is not connected.");
+        NativeDisplay[] desiredDisplays = mode == StationMode.Target ? [play] : connected.Where(display => !string.Equals(display.StableId, expectedDisplayId, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var enabledPaths = new HashSet<int>();
+        foreach (NativeDisplay display in desiredDisplays)
+        {
+            int pathIndex = Enumerable.Range(0, topology.Paths.Length).Where(index => PathMatches(topology.Paths[index], display)).OrderByDescending(index => (topology.Paths[index].flags & 1) != 0).FirstOrDefault(-1);
+            if (pathIndex >= 0) enabledPaths.Add(pathIndex);
+        }
+        if (enabledPaths.Count == 0) throw new InvalidOperationException(mode == StationMode.Target ? "The selected play screen has no usable Windows display path." : "No desktop screen is connected besides the selected play screen.");
+        for (int index = 0; index < topology.Paths.Length; index++)
+        {
+            Native.DISPLAYCONFIG_PATH_INFO path = topology.Paths[index];
+            path.flags = enabledPaths.Contains(index) ? 1u : 0u;
+            topology.Paths[index] = path;
+        }
+        var expectedActiveIds = desiredDisplays.Select(display => display.StableId).ToHashSet(StringComparer.OrdinalIgnoreCase);
         int result = Native.SetDisplayConfig((uint)topology.Paths.Length, topology.Paths, (uint)topology.Modes.Length, topology.Modes, 0x20u | 0x80u | 0x200u | 0x400u);
         if (result != 0) throw new Win32Exception(result, "Windows display switching failed.");
         for (int attempt = 0; attempt < 20; attempt++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            NativeDisplay? active = QueryDisplays().SingleOrDefault(display => display.Active && string.Equals(display.StableId, expectedDisplayId, StringComparison.OrdinalIgnoreCase));
-            if (active is not null) { await RestoreSnapshotAsync(active, cancellationToken).ConfigureAwait(false); return; }
+            NativeDisplay[] active = QueryDisplays().Where(display => display.Active).ToArray();
+            bool settled = active.Select(display => display.StableId).ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(expectedActiveIds);
+            if (settled)
+            {
+                foreach (NativeDisplay display in active) await RestoreSnapshotAsync(display, cancellationToken).ConfigureAwait(false);
+                return;
+            }
             await Task.Delay(TimeSpan.FromMilliseconds(500), cancellationToken).ConfigureAwait(false);
         }
-        throw new InvalidOperationException("Windows did not activate the calibrated screen. Press Win+P to recover manually.");
+        throw new InvalidOperationException("Windows did not settle on the requested display layout. Press Win+P to recover manually.");
     }
-
     private async Task RestoreSnapshotAsync(NativeDisplay display, CancellationToken cancellationToken)
     {
         DisplayQuality? snapshot; lock (_snapshotLock) _snapshots.TryGetValue(display.StableId, out snapshot);
@@ -60,32 +78,34 @@ public sealed class WindowsDisplayController : IDisplayController
         }
         throw new InvalidOperationException("The previous display quality could not be restored after switching screens.");
     }
-    public async Task<DisplayQuality> EnsureMinimumQualityAsync(string displayId, DisplayQuality minimum, DisplayQualityPolicy policy, CancellationToken cancellationToken)
+    public async Task<DisplayQuality> EnsurePinnedQualityAsync(string displayId, DisplayQualityPin pins, CancellationToken cancellationToken)
     {
         NativeDisplay display = QueryDisplays().Single(item => string.Equals(item.StableId, displayId, StringComparison.OrdinalIgnoreCase));
         if (!display.Active || display.Current is null) throw new InvalidOperationException("The calibrated play screen is not active.");
         DisplayQuality current = display.Current;
-        DisplayQuality effectiveMinimum = DisplayQualitySelector.EffectiveMinimum(minimum, display.HdrSupported);
-        bool mustEnableHdr = DisplayQualitySelector.MustEnableHdr(current, effectiveMinimum, policy, display.HdrSupported);
-        DisplayQuality requested = current;
-        if (!current.Meets(effectiveMinimum))
+        if (pins.IsEmpty) return current;
+        int width = pins.Width ?? current.Width;
+        int height = pins.Height ?? current.Height;
+        int refreshRate = pins.RefreshRate ?? current.RefreshRate;
+        if (pins.Hdr == true && !display.HdrSupported) throw new InvalidOperationException("HDR is pinned on, but the play screen does not currently report HDR support.");
+        DisplayQuality requested = display.Modes.FirstOrDefault(mode => mode.Width == width && mode.Height == height && mode.RefreshRate == refreshRate)
+            ?? throw new InvalidOperationException($"The pinned play-screen mode {width}x{height} at {refreshRate} Hz is not currently available.");
+        if (current.Width != width || current.Height != height || current.RefreshRate != refreshRate)
         {
-            requested = DisplayQualitySelector.Select(current, display.Modes, effectiveMinimum, policy);
-            var mode = new Native.DEVMODE { dmSize = (short)Marshal.SizeOf<Native.DEVMODE>(), dmPelsWidth = requested.Width, dmPelsHeight = requested.Height, dmDisplayFrequency = (uint)requested.RefreshRate, dmFields = 0x80000 | 0x100000 | 0x400000 };
+            var mode = new Native.DEVMODE { dmSize = (short)Marshal.SizeOf<Native.DEVMODE>(), dmPelsWidth = width, dmPelsHeight = height, dmDisplayFrequency = (uint)refreshRate, dmFields = 0x80000 | 0x100000 | 0x400000 };
             int result = Native.ChangeDisplaySettingsEx(display.DeviceName, ref mode, IntPtr.Zero, 1, IntPtr.Zero);
-            if (result != 0) throw new Win32Exception(result, "The selected display quality could not be applied.");
+            if (result != 0) throw new Win32Exception(result, "The pinned play-screen mode could not be applied.");
         }
-        if (mustEnableHdr && !display.HdrEnabled) SetHdr(display, true);
+        if (pins.Hdr is bool hdr && display.HdrSupported && display.HdrEnabled != hdr) SetHdr(display, hdr);
         for (int attempt = 0; attempt < 20; attempt++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             NativeDisplay actual = QueryDisplays().Single(item => string.Equals(item.StableId, displayId, StringComparison.OrdinalIgnoreCase));
-            if (actual.Current is not null && actual.Current.Width >= requested.Width && actual.Current.Height >= requested.Height && actual.Current.RefreshRate >= requested.RefreshRate && (!effectiveMinimum.Hdr || actual.HdrEnabled) && (!policy.PreserveHdr || !current.Hdr || actual.HdrEnabled)) return actual.Current with { Hdr = actual.HdrEnabled };
+            if (actual.Current is not null && actual.Current.Width == width && actual.Current.Height == height && actual.Current.RefreshRate == refreshRate && (pins.Hdr is null || actual.HdrEnabled == pins.Hdr)) return actual.Current with { Hdr = actual.HdrEnabled };
             await Task.Delay(TimeSpan.FromMilliseconds(500), cancellationToken).ConfigureAwait(false);
         }
-        throw new InvalidOperationException("Display quality did not settle at the requested non-lowering values.");
+        throw new InvalidOperationException("The play screen did not settle at its pinned settings.");
     }
-
     public Task ParkPointerAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

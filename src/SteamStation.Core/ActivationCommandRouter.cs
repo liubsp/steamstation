@@ -13,8 +13,9 @@ public sealed class ActivationCommandRouter
             return new(ApplicationCommand.EnterTarget);
         if (values.Contains("--desktop", StringComparer.OrdinalIgnoreCase))
             return new(ApplicationCommand.ReturnToDesktop);
-        if (values.Contains("--toggle-pause", StringComparer.OrdinalIgnoreCase))
-            return new(ApplicationCommand.TogglePause);
+        if (values.Contains("--toggle-monitoring", StringComparer.OrdinalIgnoreCase) ||
+            values.Contains("--toggle-pause", StringComparer.OrdinalIgnoreCase))
+            return new(ApplicationCommand.ToggleAutomaticMonitoring);
         if (values.Contains("--diagnostics", StringComparer.OrdinalIgnoreCase))
             return new(ApplicationCommand.OpenDiagnostics);
         if (values.Contains("--tray", StringComparer.OrdinalIgnoreCase) || values.Contains("--startup", StringComparer.OrdinalIgnoreCase))

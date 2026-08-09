@@ -1,5 +1,7 @@
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using System.Runtime.InteropServices;
+using WinRT.Interop;
 using SteamStation.Core;
 
 namespace SteamStation.App;
@@ -13,7 +15,11 @@ public sealed partial class MainWindow : Window
     {
         _lifetime = lifetime;
         InitializeComponent();
-        AppWindow.Resize(new global::Windows.Graphics.SizeInt32(920, 820));
+        double scale = GetDpiForWindow(WindowNative.GetWindowHandle(this)) / 96d;
+        DisplayArea area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary);
+        int width = Math.Min((int)Math.Round(1000 * scale), area.WorkArea.Width - 32);
+        int height = Math.Min((int)Math.Round(900 * scale), area.WorkArea.Height - 32);
+        AppWindow.Resize(new global::Windows.Graphics.SizeInt32(width, height));
         AppWindow.SetIcon("Assets/AppIcon.ico");
         AppWindow.Closing += OnClosing;
         RootFrame.Navigate(typeof(MainPage));
@@ -32,10 +38,24 @@ public sealed partial class MainWindow : Window
         if (RootFrame.Content is MainPage page) page.SelectDiagnostics();
     }
 
-    private void OnClosing(AppWindow sender, AppWindowClosingEventArgs args)
+    public void ShowMessage(string message)
+    {
+        ShowSettings();
+        if (RootFrame.Content is MainPage page) page.ShowMessage(message);
+    }
+
+    public void UpdateSteamMonitoringPreference(bool enabled)
+    {
+        if (RootFrame.Content is MainPage page) page.UpdateSteamMonitoringPreference(enabled);
+    }
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(IntPtr window);
+
+    private async void OnClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
         if (AllowClose) return;
         args.Cancel = true;
-        sender.Hide();
+        if (RootFrame.Content is not MainPage page || await page.ConfirmPageChangeAsync()) sender.Hide();
     }
 }

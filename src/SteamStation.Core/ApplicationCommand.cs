@@ -5,7 +5,7 @@ public enum ApplicationCommand
     OpenSettings,
     EnterTarget,
     ReturnToDesktop,
-    TogglePause,
+    ToggleAutomaticMonitoring,
     OpenDiagnostics,
     Exit,
 }

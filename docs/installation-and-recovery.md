@@ -1,13 +1,13 @@
 # Installation and recovery
 
-Run `SteamStation-Setup.exe` and follow the familiar per-user wizard. The default location is `%LocalAppData%\Programs\SteamStation`; no administrator access, Developer Mode, package registration, or certificate installation is required.
+Run `SteamStation-Setup.exe` and follow the per-user wizard. The default location is `%LocalAppData%\Programs\SteamStation`; no administrator access, Developer Mode, package registration, or certificate installation is required.
 
-The wizard creates a Start-menu shortcut and an Installed apps entry. Desktop shortcut and Start with Windows are optional. The same startup setting remains available on the app's General page and uses the current user's standard Windows Run registration.
+The wizard creates a Start-menu shortcut and an Installed apps entry. A desktop shortcut and Start with Windows are optional. Startup can also be changed on General.
 
-Open SteamStation, complete Device control, Displays, and Input selection, test the choices, then enable automatic Steam monitoring.
+In SteamStation, configure General, explicitly select the Play screen under Displays, then configure Home Assistant power and TCL input under Play screen control. Required inputs are marked. Enable `Monitor Steam Big Picture automatically` from General or the identically named checked tray item.
 
-The tray menu provides Return to desktop even when Home Assistant or the network is unavailable: the desktop display is restored before TV shutdown is attempted. If display recovery is ever needed without SteamStation, press Win+P, choose the normal desktop screen with the arrow keys, and press Enter.
+Return to desktop remains available in the tray. It activates every connected screen except the saved Play screen before TV shutdown is attempted. If native recovery is needed while SteamStation is unavailable, press Win+P and select a usable Windows layout.
 
-Uninstall from Settings > Apps > Installed apps > SteamStation. Application settings and the encrypted token under `%LocalAppData%\SteamStation` are retained so reinstall/upgrade keeps configuration; delete that folder manually only for a full data reset.
+Uninstall from Settings > Apps > Installed apps > SteamStation. Settings and the encrypted token under `%LocalAppData%\SteamStation` are retained for reinstall/upgrade; delete that folder manually only for a full data reset.
 
 For development, run `scripts\Run-Development.ps1`; installation is not needed.

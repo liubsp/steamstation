@@ -1,80 +1,43 @@
 # Architecture
 
-SteamStation is a single, unelevated, per-user Windows 11 application. It moves a two-display PC between desktop mode and a Steam Big Picture play mode while keeping device integrations, display control, and orchestration independently testable.
+SteamStation is a single-process, single-binary, tray-first WinUI 3 application for Windows 11 x64. The installed app and the development build use the same native code paths; no PowerShell prototype or recovery executable is invoked.
 
-## Runtime shape
+## Projects
 
-The packaged process is `SteamStation.exe`. There is no service, recovery executable, helper process, or PowerShell runtime dependency.
+- `SteamStation.App`: composition root, WinUI settings, tray menu, single-instance activation, startup registration, and automation orchestration.
+- `SteamStation.Core`: settings contracts, transition coordinator, display/control abstractions, validation, and diagnostics contracts.
+- `SteamStation.Windows`: native `QueryDisplayConfig` / `SetDisplayConfig` topology control, exact display-mode pins, DPAPI secret storage, atomic JSON settings, logging, diagnostics, and prototype-settings import.
+- `SteamStation.Triggers.Steam`: event-driven visible-window detection for Steam Big Picture with a low-frequency reconciliation pass and one internal two-second stabilization delay in both directions.
+- `SteamStation.HomeAssistant`: REST transport, entity discovery, verified power/readiness behavior, and certificate policy scoped to the configured host.
+- `SteamStation.Tcl`: the known-working TCL Google TV remote-key HDMI sequence.
+- `SteamStation.GoogleTv`: shared Google TV contracts used by the TCL implementation; it is not exposed as a separate input choice.
 
-- `SteamStation.App` owns WinUI 3 activation, the settings window, tray icon, startup task, notifications, dependency injection, and application lifetime.
-- `SteamStation.Core` owns configuration contracts, provider contracts, transition planning, cancellation, compensation, journaling abstractions, and policies. It has no dependency on WinUI or concrete integrations.
-- `SteamStation.Windows` owns Steam-independent Windows integration: stable display identities, topology/mode/HDR control, pointer movement, settings/secrets/log storage, migration, and diagnostics export.
-- `SteamStation.Triggers.Steam` observes Steam/Big Picture window signals and publishes debounced intent.
-- `SteamStation.HomeAssistant` owns authenticated REST transport, discovery, power/state, source, and script providers.
-- `SteamStation.GoogleTv` owns generic Android/Google TV remote-key input.
-- `SteamStation.Tcl` owns the named TCL Google TV navigation sequence.
+## Runtime flow
 
-Dependency direction is inward toward Core:
+1. A visible stable Steam Big Picture window requests Play mode when automatic monitoring is enabled.
+2. Home Assistant powers the Play screen and confirms readiness.
+3. The TCL remote sequence selects the configured HDMI input.
+4. Windows activates only the explicitly selected Play screen.
+5. Optional exact resolution, refresh-rate, and HDR pins are applied.
+6. The Big Picture window is located again after the topology change, maximized, brought to the foreground, and verified.
+7. Leaving Big Picture requests Desktop mode: Windows activates every connected screen except the Play screen, then Home Assistant powers the Play screen off.
 
-```text
-SteamStation.App -> Core + integration implementations
-integration implementations -> SteamStation.Core
-SteamStation.Core -> .NET platform libraries only
-tests -> the component under test
-```
+Identical quick actions in the tray and General page open or close Steam Big Picture; with monitoring off they invoke the same coordinator directly. Transitions are serialized, a newer request cancels an older one, and a failed Play transition attempts to restore Desktop mode before reporting an error.
 
-## Activation and lifetime
+## Display model
 
-Launching `SteamStation.exe` enters `SteamStation.App`. `AppInstance` enforces one instance and redirects later activations to the first instance's UI dispatcher. The app normally runs tray-first; the settings window is created on demand. App shutdown owns cancellation, bounded cleanup, tray removal, window close, and instance-key release.
+Only the Play screen is configured. It is never guessed. Its stable monitor-device path is retained while disconnected and resolves again when the screen returns. Desktop screens are the complement of that selection, so one or many desktop monitors are supported.
 
-The tray state represents idle, transitioning, play mode, paused, and error. Its commands open Settings or Diagnostics, pause/resume monitoring, return to desktop, and exit. Explorer's `TaskbarCreated` message recreates the tray icon.
+Windows display inventory includes current mode, supported resolutions and refresh rates, and HDR capability. The settings page automatically preselects current supported values as optional pins. Missing screens and unsupported capabilities disable their controls without discarding saved configuration.
 
-## Settings and setup
+## UI and state
 
-The compact settings window uses this navigation order:
+Navigation order is General, Displays, Play screen control. General contains automatic monitoring, startup, notifications, snapshots, and redacted-diagnostics export. Displays owns Play-screen selection and pins. Play screen control separates generic Home Assistant connection settings from method-specific options. Google TV (TCL), the only current method, uses one discovered remote entity for power, readiness, and HDMI navigation. Required inputs use visible required markers; non-obvious controls have inline guidance or contextual help. Page navigation and window closing require Save or explicit Discard when edits exist.
 
-1. Device control
-2. Displays
-3. Input selection
-4. General
-5. Diagnostics
+The tray item `Monitor Steam Big Picture automatically` is the same persisted setting as the General checkbox. It is checked when enabled. Toggling it starts or stops observation and updates an open General page; it never changes the tray icon. The icon represents only Desktop, Play active, Transition, or Error.
 
-First run starts at Device control. Back/Next controls are visually separated from page actions; the final input step uses Finish setup. Automatic Steam monitoring cannot be enabled until the required device, display, and input configuration is complete.
+Settings are atomically stored under `%LOCALAPPDATA%\SteamStation`. The Home Assistant token is encrypted with current-user DPAPI and is excluded from settings snapshots and diagnostics. Diagnostics use a Save dialog and redact credential-like data.
 
-Settings are versioned JSON stored in the package's per-user local data. Writes are atomic; invalid data is quarantined and replaced with safe defaults. The Home Assistant token is stored separately using DPAPI `CurrentUser`. Logs, transition journals, and diagnostic exports redact credentials and private identifiers.
+## Distribution
 
-## Provider model
-
-Provider descriptors expose stable IDs, schema versions, capabilities, validation, discovery, and optional tests. The UI lists only implementations present in the installed build. The coordinator consumes provider capabilities and does not branch on brands or Home Assistant entity domains.
-
-A selected controller is persisted only after a successful read-only test. Input selection is persisted after a successful test or explicit acceptance of an untested choice.
-
-## Transition model
-
-Steam observation produces desired mode; it never changes hardware directly. Debounce and the coordinator turn observations or manual commands into serialized transitions. A newer intent cancels an older intent, while a semaphore prevents overlapping hardware operations.
-
-Enter play mode performs bounded stages: verify/power the device, select input, activate the calibrated play display, enforce configured quality safeguards, and park the pointer. If a later stage fails after power was attempted, compensation returns toward a safe state.
-
-Return to desktop restores the calibrated desktop display before any network-dependent TV shutdown. TV-off verification accepts only continuously stable `off` or `standby`; unavailable, unknown, empty, transient, and request-error states are failures. The tray's Return to desktop action does not require Home Assistant. If the app is unavailable, standard Windows `Win+P` remains the independent display recovery path.
-
-## Display safety
-
-Display calibration requires exactly two connected stable monitor paths returned by QueryDisplayConfig. Switching targets one calibrated identity; it does not rely on mutable friendly labels or generic Internal/External topology names.
-
-Before every topology change, SteamStation snapshots each screen's resolution, refresh rate, and HDR state. Returning restores the exact desktop snapshot. Quality policy is granular: preserve width, height, refresh, and HDR can be enabled independently, and only compatible reported modes are selected. The pointer target is computed relative to the active display.
-
-## Packaging and release
-
-SteamStation runs unpackaged and publishes self-contained for Windows 11 x64. The conventional Inno Setup artifact is `SteamStation-Setup.exe`. It installs per user under `%LocalAppData%\Programs\SteamStation`, creates Start-menu and Installed apps entries, supports optional desktop/startup tasks, and requires neither elevation nor certificate trust.
-
-The installed application payload contains one application executable, `SteamStation.exe`; the setup system also supplies its standard uninstaller. CI publishes the setup executable and separate PDB symbols. `scripts/Build-Installer.ps1` verifies the payload executable invariant and emits SHA-256.
-
-Sign-in startup uses `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` with `--startup`; the same registration is managed by both the installer option and the General settings toggle. Single-instance redirection remains Windows App SDK `AppInstance` behavior and was verified unpackaged.
-
-Developers use `scripts/Run-Development.ps1` to publish and launch without installation. `-NoBuild` relaunches the existing unpackaged output.
-
-The installer is currently unsigned. SmartScreen may identify a downloaded setup as an unknown publisher, but no certificate is required to install it.
-
-## Source and security boundaries
-
-No source, build import, project reference, runtime path, fixture, or release script escapes the SteamStation directory. The former PowerShell prototype is neither executed nor referenced by runtime code. Secrets and private machine identifiers are prohibited from committed fixtures and evidence. External calls are cancellable, time-bounded, and redacted in diagnostics.
+`scripts/Run-Development.ps1` publishes and launches the unpackaged self-contained app for iteration. `scripts/Build-Installer.ps1` produces one conventional per-user `SteamStation-Setup.exe`; it does not require MSIX, Developer Mode, or certificate trust.

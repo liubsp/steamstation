@@ -38,4 +38,9 @@ if (-not (Test-Path -LiteralPath $compiler)) { throw "Inno Setup compiler not fo
 & $compiler /Qp "/DSourceDir=$payload" "/DMyAppVersion=$version" $definition
 if ($LASTEXITCODE -ne 0) { throw "Installer compilation failed with exit code $LASTEXITCODE." }
 if (-not (Test-Path -LiteralPath $output)) { throw "Installer was not created at $output." }
-Get-FileHash -Algorithm SHA256 -LiteralPath $output
+$installer = Get-Item -LiteralPath $output
+$hash = Get-FileHash -Algorithm SHA256 -LiteralPath $installer.FullName
+Write-Host ''
+Write-Host 'Installer created successfully:'
+Write-Host $installer.FullName
+Write-Host "SHA256: $($hash.Hash)"

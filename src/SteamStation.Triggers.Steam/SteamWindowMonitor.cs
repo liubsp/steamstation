@@ -15,9 +15,9 @@ public interface ISteamWindowObservationSource
 
 public sealed class SteamWindowMonitor : IAutomationTriggerProvider
 {
-    private readonly SteamMonitorStatus _status; private readonly TimeSpan _reconcileInterval; private readonly SteamDebouncer _debouncer; private readonly ISteamWindowObservationSource _source;
+    private readonly SteamMonitorStatus _status; private readonly TimeSpan _enterDelay; private readonly TimeSpan _exitDelay; private readonly TimeSpan _reconcileInterval; private readonly SteamDebouncer _debouncer; private readonly ISteamWindowObservationSource _source;
     public SteamWindowMonitor(SteamMonitorStatus status, TimeSpan enterDelay, TimeSpan exitDelay, TimeSpan? reconcileInterval = null, ISteamWindowObservationSource? source = null)
-    { _status = status; _debouncer = new(enterDelay, exitDelay); _reconcileInterval = reconcileInterval ?? TimeSpan.FromSeconds(1); _source = source ?? new NativeSteamWindowObservationSource(); }
+    { _status = status; _enterDelay = enterDelay; _exitDelay = exitDelay; _debouncer = new(enterDelay, exitDelay); _reconcileInterval = reconcileInterval ?? TimeSpan.FromSeconds(5); _source = source ?? new NativeSteamWindowObservationSource(); }
 
     public async IAsyncEnumerable<TriggerStateChanged> WatchAsync([EnumeratorCancellation] CancellationToken cancellationToken)
     {
@@ -28,7 +28,7 @@ public sealed class SteamWindowMonitor : IAutomationTriggerProvider
         signals.Writer.TryWrite(true);
         try
         {
-            await foreach (bool _ in signals.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
+            await foreach (bool signal in signals.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
             {
                 IReadOnlyList<SteamWindowSnapshot> windows = _source.Capture();
                 SteamWindowSnapshot? match = windows.FirstOrDefault(SteamWindowClassifier.IsBigPicture);
@@ -36,6 +36,7 @@ public sealed class SteamWindowMonitor : IAutomationTriggerProvider
                 string evidence = match is null ? $"No match among {windows.Count} visible windows" : $"{match.ProcessName}/{match.ClassName}/{match.Title}";
                 bool? changed = _debouncer.Observe(raw, DateTimeOffset.UtcNow);
                 _status.Update(raw, _debouncer.Stable, evidence);
+                if (changed is null && raw != _debouncer.Stable) _ = SignalAfterAsync(signals.Writer, raw ? _enterDelay : _exitDelay, cancellationToken);
                 if (changed is not null) yield return new(changed.Value ? TriggerStableState.Active : TriggerStableState.Inactive, DateTimeOffset.UtcNow, evidence);
             }
         }
@@ -44,6 +45,12 @@ public sealed class SteamWindowMonitor : IAutomationTriggerProvider
             timerCancellation.Cancel();
             try { await timerTask.ConfigureAwait(false); } catch (OperationCanceledException) { }
         }
+    }
+
+    private static async Task SignalAfterAsync(ChannelWriter<bool> writer, TimeSpan delay, CancellationToken cancellationToken)
+    {
+        try { await Task.Delay(delay, cancellationToken).ConfigureAwait(false); writer.TryWrite(true); }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
     }
 
     private async Task PumpTimerAsync(ChannelWriter<bool> writer, CancellationToken cancellationToken)
@@ -60,14 +67,15 @@ public sealed class NativeSteamWindowObservationSource : ISteamWindowObservation
     public IDisposable Subscribe(Action changed)
     {
         WinEventDelegate callback = (_, _, _, _, _, _, _) => changed();
-        IntPtr hook = SetWinEventHook(EventObjectCreate, EventObjectNameChange, IntPtr.Zero, callback, 0, 0, 0);
-        if (hook == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error());
-        return new Registration(hook, callback);
+        uint[] eventTypes = [EventObjectCreate, 0x8001, 0x8002, 0x8003, EventObjectNameChange];
+        IntPtr[] hooks = eventTypes.Select(eventType => SetWinEventHook(eventType, eventType, IntPtr.Zero, callback, 0, 0, 0)).ToArray();
+        if (hooks.Any(hook => hook == IntPtr.Zero)) { foreach (IntPtr hook in hooks) if (hook != IntPtr.Zero) UnhookWinEvent(hook); throw new Win32Exception(Marshal.GetLastWin32Error()); }
+        return new Registration(hooks, callback);
     }
-    private sealed class Registration(IntPtr hook, WinEventDelegate callback) : IDisposable
+    private sealed class Registration(IntPtr[] hooks, WinEventDelegate callback) : IDisposable
     {
-        private IntPtr _hook = hook; private readonly WinEventDelegate _callback = callback;
-        public void Dispose() { if (_hook == IntPtr.Zero) return; UnhookWinEvent(_hook); _hook = IntPtr.Zero; GC.KeepAlive(_callback); }
+        private IntPtr[] _hooks = hooks; private readonly WinEventDelegate _callback = callback;
+        public void Dispose() { foreach (IntPtr hook in _hooks) if (hook != IntPtr.Zero) UnhookWinEvent(hook); _hooks = []; GC.KeepAlive(_callback); }
     }
     private delegate void WinEventDelegate(IntPtr hook, uint eventType, IntPtr window, int objectId, int childId, uint threadId, uint eventTime);
     [DllImport("user32.dll", SetLastError = true)] private static extern IntPtr SetWinEventHook(uint eventMin, uint eventMax, IntPtr module, WinEventDelegate callback, uint processId, uint threadId, uint flags);
@@ -85,10 +93,12 @@ internal static class SteamWindowEnumerator
             if (GetWindowThreadProcessId(window, out uint processId) == 0) return true;
             string processName;
             try { processName = Process.GetProcessById((int)processId).ProcessName; } catch (ArgumentException) { return true; }
+            string title = ReadText(window, GetWindowText);
+            if (!processName.Equals("steam", StringComparison.OrdinalIgnoreCase) && !processName.Equals("steamwebhelper", StringComparison.OrdinalIgnoreCase) && !title.Contains("Big Picture", StringComparison.OrdinalIgnoreCase)) return true;
             var ancestors = new List<string>(); uint current = processId;
             for (int depth = 0; depth < 4 && parents.TryGetValue(current, out uint parent) && parent != 0; depth++, current = parent)
                 try { ancestors.Add(Process.GetProcessById((int)parent).ProcessName); } catch (ArgumentException) { break; }
-            result.Add(new(processName, ancestors, ReadText(window, GetClassName), ReadText(window, GetWindowText), true));
+            result.Add(new(processName, ancestors, ReadText(window, GetClassName), title, true));
             return true;
         }, IntPtr.Zero);
         return result;

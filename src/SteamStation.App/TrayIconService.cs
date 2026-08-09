@@ -18,6 +18,7 @@ internal sealed class TrayIconService : IDisposable
     private const uint NifIcon = 2;
     private const uint NifTip = 4;
     private const uint MfString = 0;
+    private const uint MfChecked = 8;
     private const uint MfDisabled = 2;
     private const uint MfSeparator = 0x800;
     private const uint TpmReturnCommand = 0x100;
@@ -39,6 +40,7 @@ internal sealed class TrayIconService : IDisposable
     private bool _started;
     private ApplicationVisualState _state = ApplicationVisualState.Desktop;
     private string _lastResult = "Ready";
+    private bool _automaticMonitoringEnabled;
 
     public TrayIconService(IntPtr window, Action<ApplicationCommand> dispatch, IAppLogger logger)
     {
@@ -71,6 +73,8 @@ internal sealed class TrayIconService : IDisposable
         if (_started) AddOrUpdate(NimModify);
     }
 
+    public void SetAutomaticMonitoringEnabled(bool enabled) => _automaticMonitoringEnabled = enabled;
+
     private void AddOrUpdate(uint operation)
     {
         var data = CreateData();
@@ -93,7 +97,7 @@ internal sealed class TrayIconService : IDisposable
     {
         ApplicationVisualState.TargetActive => LoadIcon(IntPtr.Zero, IdiInformation),
         ApplicationVisualState.Transition => LoadIcon(IntPtr.Zero, IdiQuestion),
-        ApplicationVisualState.Paused => LoadIcon(IntPtr.Zero, IdiWarning),
+
         ApplicationVisualState.Error => LoadIcon(IntPtr.Zero, IdiError),
         _ => _icon,
     };
@@ -132,9 +136,9 @@ internal sealed class TrayIconService : IDisposable
         {
             AppendMenu(menu, MfString | MfDisabled, 0, $"{_state} — {_lastResult}");
             AppendMenu(menu, MfSeparator, 0, null);
-            AppendMenu(menu, MfString, 101, "Enter TV mode");
-            AppendMenu(menu, MfString, 102, "Return to desktop");
-            AppendMenu(menu, MfString, 103, _state == ApplicationVisualState.Paused ? "Resume automatic switching" : "Pause automatic switching");
+            AppendMenu(menu, MfString, 101, "Enter Play mode");
+            AppendMenu(menu, MfString, 102, "Enter Desktop mode");
+            AppendMenu(menu, MfString | (_automaticMonitoringEnabled ? MfChecked : 0), 103, "Monitor Steam Big Picture automatically");
             AppendMenu(menu, MfSeparator, 0, null);
             AppendMenu(menu, MfString, 104, "Settings");
             AppendMenu(menu, MfString, 105, "Diagnostics");
@@ -147,7 +151,7 @@ internal sealed class TrayIconService : IDisposable
             {
                 101 => ApplicationCommand.EnterTarget,
                 102 => ApplicationCommand.ReturnToDesktop,
-                103 => ApplicationCommand.TogglePause,
+                103 => ApplicationCommand.ToggleAutomaticMonitoring,
                 104 => ApplicationCommand.OpenSettings,
                 105 => ApplicationCommand.OpenDiagnostics,
                 106 => ApplicationCommand.Exit,
