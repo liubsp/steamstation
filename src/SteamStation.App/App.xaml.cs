@@ -82,8 +82,7 @@ public partial class App : Application, IDisposable
             AppSettings settings = await _services.GetRequiredService<ISettingsStore>().LoadAsync();
             await SetSteamMonitoringAsync(settings.General.MonitorSteamAutomatically);
 
-            bool startupActivation = AppInstance.GetCurrent().GetActivatedEventArgs().Kind == ExtendedActivationKind.StartupTask;
-            ActivationRequest request = startupActivation ? new(ApplicationCommand.OpenSettings, StartInTray: true) : ActivationCommandRouter.Route(args.Arguments);
+            ActivationRequest request = ActivationCommandRouter.Route(args.Arguments);
             if (!request.StartInTray)
                 Dispatch(request.Command);
         }

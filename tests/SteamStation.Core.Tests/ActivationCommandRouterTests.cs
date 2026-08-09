@@ -9,6 +9,7 @@ public sealed class ActivationCommandRouterTests
     [InlineData(null, ApplicationCommand.OpenSettings, false)]
     [InlineData("--settings", ApplicationCommand.OpenSettings, false)]
     [InlineData("--tray", ApplicationCommand.OpenSettings, true)]
+    [InlineData("--startup", ApplicationCommand.OpenSettings, true)]
     [InlineData("--enter-tv", ApplicationCommand.EnterTarget, false)]
     [InlineData("--desktop", ApplicationCommand.ReturnToDesktop, false)]
     [InlineData("--toggle-pause", ApplicationCommand.TogglePause, false)]

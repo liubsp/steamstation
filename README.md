@@ -2,19 +2,27 @@
 
 SteamStation is an independent Windows 11 utility that moves a dual-purpose, two-display PC between desktop use and a console-like Steam Big Picture setup. It is not affiliated with or endorsed by Valve Corporation.
 
-The application is a tray-first, single-instance WinUI 3 app. It ships as one `SteamStation.exe` inside an x64 MSIX and has no runtime or build dependency on the former PowerShell prototype.
+The application is a tray-first, single-instance WinUI 3 app. It installs with a conventional per-user setup wizard and has no runtime or build dependency on the former PowerShell prototype.
 
 ## Runtime requirement
 
 - Windows 11 x64, build 26100 or later
 
-The MSIX is self-contained. End users do not need the .NET SDK, Windows App SDK development package, or Visual Studio. Independently signed builds require explicit trust in the accompanying public certificate for installation or update.
+The installer and application are self-contained. End users do not need .NET, Visual Studio, Developer Mode, or certificate installation.
 
-## Developer prerequisites
+## Fast development run
 
-- .NET SDK 10.0.302
-- Windows App SDK 2.3.1 (restored through NuGet)
-- Visual Studio 2026 or equivalent command-line build tools
+Build and launch without installing:
+
+```powershell
+.\scripts\Run-Development.ps1
+```
+
+Relaunch the existing build immediately:
+
+```powershell
+.\scripts\Run-Development.ps1 -NoBuild
+```
 
 ## Build and test
 
@@ -25,13 +33,13 @@ dotnet test .\SteamStation.sln -c Release --no-restore
 .\scripts\Verify-Repository.ps1
 ```
 
-CI produces an explicitly unsigned package and a separate PDB artifact. A signed local release requires an external code-signing certificate:
+Build the conventional installer:
 
 ```powershell
-.\scripts\Build-SignedRelease.ps1 -CertificateThumbprint <40-hex-thumbprint>
+.\scripts\Build-Installer.ps1
 ```
 
-The script verifies the fresh manifest-version package, valid signature, single-executable invariant, and SHA-256 checksum. No private key is committed.
+Output: `artifacts\installer\SteamStation-Setup.exe`.
 
 ## Documentation
 

@@ -25,7 +25,7 @@ tests -> the component under test
 
 ## Activation and lifetime
 
-Windows package activation enters `SteamStation.App`. `AppInstance` enforces one instance and redirects later activations to the first instance's UI dispatcher. The app normally runs tray-first; the settings window is created on demand. App shutdown owns cancellation, bounded cleanup, tray removal, window close, and instance-key release.
+Launching `SteamStation.exe` enters `SteamStation.App`. `AppInstance` enforces one instance and redirects later activations to the first instance's UI dispatcher. The app normally runs tray-first; the settings window is created on demand. App shutdown owns cancellation, bounded cleanup, tray removal, window close, and instance-key release.
 
 The tray state represents idle, transitioning, play mode, paused, and error. Its commands open Settings or Diagnostics, pause/resume monitoring, return to desktop, and exit. Explorer's `TaskbarCreated` message recreates the tray icon.
 
@@ -65,11 +65,15 @@ Before every topology change, SteamStation snapshots each screen's resolution, r
 
 ## Packaging and release
 
-The supported artifact is a self-contained Windows 11 x64 single-project MSIX with package identity `org.steamstation.app` and publisher `CN=SteamStation Development`. It contains exactly one executable, `SteamStation.exe`, and declares the packaged StartupTask.
+SteamStation runs unpackaged and publishes self-contained for Windows 11 x64. The conventional Inno Setup artifact is `SteamStation-Setup.exe`. It installs per user under `%LocalAppData%\Programs\SteamStation`, creates Start-menu and Installed apps entries, supports optional desktop/startup tasks, and requires neither elevation nor certificate trust.
 
-CI produces an explicitly named unsigned package because no private key is stored in the repository. `scripts/Build-SignedRelease.ps1` accepts an external CurrentUser certificate thumbprint, publishes the manifest version, signs the freshly produced MSIX, temporarily establishes only the trust needed to require a `Valid` signature result, removes that temporary trust, verifies the single-executable invariant, exports the public `.cer`, and emits SHA-256. PDBs are retained as a separate CI artifact.
+The installed application payload contains one application executable, `SteamStation.exe`; the setup system also supplies its standard uninstaller. CI publishes the setup executable and separate PDB symbols. `scripts/Build-Installer.ps1` verifies the payload executable invariant and emits SHA-256.
 
-The project is independently distributed and is not Microsoft Store signed. Installing a private build requires an explicit user decision to trust its accompanying public certificate. Developer Mode and debug registration are not runtime requirements. A normal installation supplies package registration; an independently signed package may require certificate trust for install or update.
+Sign-in startup uses `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` with `--startup`; the same registration is managed by both the installer option and the General settings toggle. Single-instance redirection remains Windows App SDK `AppInstance` behavior and was verified unpackaged.
+
+Developers use `scripts/Run-Development.ps1` to publish and launch without installation. `-NoBuild` relaunches the existing unpackaged output.
+
+The installer is currently unsigned. SmartScreen may identify a downloaded setup as an unknown publisher, but no certificate is required to install it.
 
 ## Source and security boundaries
 

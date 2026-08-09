@@ -2,7 +2,7 @@
 
 Status: proposed implementation plan
 Target: Windows 11, x64 first
-Technology: C#, WinUI 3, Windows App SDK, packaged as MSIX
+Technology: C#, WinUI 3, Windows App SDK, unpackaged with a conventional per-user installer
 Name: SteamStation
 
 ## 1. Goal
@@ -115,14 +115,9 @@ The first run opens a guided setup that uses the same pages in a required order.
 
 The setting is deliberately called **Start automatically when I sign in**, not “start on boot.” A tray application needs the interactive user session and should not be a Windows service.
 
-The packaged app declares a `windows.startupTask` extension. The toggle uses `StartupTask.GetAsync` and `RequestEnableAsync`. It shows the real state:
+The installer and General settings page manage `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. Enabling startup writes the quoted installed executable plus `--startup`; disabling removes it. Windows Startup apps remains available for independent control.
 
-- Off;
-- On;
-- Disabled by Windows or the user, with a button to open Windows Settings > Apps > Startup;
-- unavailable/error.
-
-Default is off. The setup wizard asks once whether to enable it. The application never tries to override a choice made in Task Manager or Windows Settings.
+Default is off. The setup wizard asks once whether to enable it. Automatic startup is tray-only and requires no package identity or `StartupTask` API.
 
 On automatic startup the app is tray-only. It reads current state and begins monitoring; it does not blindly switch displays or power the TV during startup reconciliation.
 
@@ -219,8 +214,8 @@ steamstation/
   .github/workflows/build.yml
   docs/
   scripts/
-    Build-SignedRelease.ps1
-    Install-Development.ps1
+    Build-Installer.ps1
+    Run-Development.ps1
     Verify-Repository.ps1
   src/
     SteamStation.App/
@@ -238,7 +233,7 @@ steamstation/
     SteamStation.ToolchainValidation.Tests/
   SteamStation.sln
 ```
-Use `SteamStation` consistently for the directory, solution, namespaces, executable, package identity, and user-data directory.
+Use `SteamStation` consistently for the product, solution, namespaces, executable, installer identity, and user-data directory.
 
 Standalone-repository rules:
 
@@ -319,36 +314,23 @@ Logs redact authorization headers, tokens, URLs containing credentials, and sens
 
 ## 6. Packaging, installation, and updates
 
-### Decision: MSIX, not MSI
+### Decision: conventional per-user Setup.exe
 
-Use the Windows App SDK single-project MSIX model and produce a signed, self-contained x64 `SteamStation.msix`.
+Publish the WinUI application unpackaged and self-contained for x64, then compile `SteamStation-Setup.exe` with pinned Inno Setup tooling.
 
-Why:
+The installer uses the familiar wizard, defaults to `%LocalAppData%\Programs\SteamStation`, requires no elevation, Developer Mode, package registration, or certificate trust, creates Start-menu and Installed apps entries, supports optional desktop/startup tasks, and supplies a normal uninstaller.
 
-- MSIX is the native packaging path for WinUI 3;
-- clean per-user install/uninstall and Start menu registration;
-- package identity required for the clean `StartupTask` integration;
-- prerequisites and Windows App SDK framework dependencies are handled through package deployment;
-- optional update checks can be added with an `.appinstaller` file;
-- no custom elevated MSI actions are needed.
+The installed application payload contains exactly one application executable: `SteamStation.exe`. Installer/uninstaller infrastructure is not an alternate application or recovery binary. `createdump.exe` and the unused Windows App SDK `RestartAgent.exe` are excluded. PDBs remain a separate CI artifact.
 
-The implemented release profile is self-contained so the installed app carries its required .NET runtime. Windows App SDK dependencies and the target .NET/SDK versions remain pinned centrally and are reviewed as normal dependency maintenance.
+`Build-Installer.ps1` restores the pinned compiler, publishes Release, verifies the payload, compiles setup, and emits SHA-256. `Run-Development.ps1` publishes and launches unpackaged without installation.
 
-### Distribution stages
+The setup executable may be code-signed later for publisher reputation, but signing is optional and never a prerequisite for installation. A downloaded unsigned setup may show SmartScreen's Unknown publisher warning.
 
-1. **Developer build:** unpackaged/debug launch from Visual Studio or `dotnet` tooling.
-2. **Private test package:** x64 MSIX signed with a development certificate. `Install.ps1` explains the certificate and asks before trusting it, then opens the package installer. It never silently changes certificate trust.
-3. **Independent release:** MSIX signed by the project-controlled code-signing identity. When that identity does not chain to a Windows-trusted root, the user must explicitly trust the accompanying public certificate. SteamStation is not distributed through Microsoft Store.
-4. **Optional updates:** publish `SteamStation.appinstaller` and versioned packages in GitHub Releases, with update-on-launch or periodic checks configured in the App Installer manifest.
+Build outputs:
 
-Do not build an MSI unless a future enterprise deployment environment specifically requires it. MSI would add a second installer technology without improving this per-user application.
-
-### Build outputs
-
-- `SteamStation.App_<version>_x64.msix`
-- `SteamStation.appinstaller` when automatic update hosting is enabled
-- checksums and release notes
-- symbols retained as a separate CI artifact, not installed
+- `SteamStation-Setup.exe`
+- `SHA256SUMS.txt`
+- separate PDB symbols artifact
 
 ## 7. Testing strategy
 
@@ -422,7 +404,7 @@ The final automated gate includes, as applicable:
 7. scans for developer-specific absolute paths, credentials, tokens, private URLs, hard-coded entity IDs, and unintended dependencies outside the application root;
 8. project-boundary verification proving that Core remains independent;
 9. an isolation restore/build/test from a verified temporary copy of the application directory outside the parent repository;
-10. MSIX creation, signature validation, clean install, upgrade, uninstall, and installed-launch verification.
+10. Conventional Setup.exe creation, clean per-user install, upgrade, uninstall, and installed-launch verification.
 
 ## 8. Implementation plan and milestones
 
@@ -437,7 +419,7 @@ Steps:
 3. Record privacy-safe aliases for the two connected display identities and the current topology behavior from the proven prototype. An explicit user confirmation that the prototype is fully functional satisfies this baseline step; do not repeat live prototype transitions solely to re-prove it. Live hardware verification remains mandatory for the new SteamStation implementation before cutover.
 4. Create an acceptance checklist from the current proven behavior.
 5. Pin the initial supported Windows build, .NET LTS, Windows App SDK, and x64 target in `Directory.Build.props`.
-6. Fix the `SteamStation` directory, namespaces, package identity, publisher identity, and development-signing approach together.
+6. Fix the `SteamStation` directory, namespaces, installer identity, version, and per-user distribution approach together.
 7. Verify restore, build, and test from an isolated copy containing only the application directory; do not rename, run, or otherwise disturb the proven prototype for this check.
 
 Exit criteria:
@@ -594,8 +576,7 @@ Exit criteria:
 Steps:
 
 1. Complete the guided first-run flow with back/continue/test behavior.
-2. Declare the packaged `windows.startupTask` manifest extension.
-3. Implement the sign-in-start toggle and all `StartupTaskState` cases.
+3. Implement the sign-in-start toggle using the current-user Run registration and `--startup` tray activation.
 4. Handle startup activation without opening the settings window.
 5. Add validation summaries so setup cannot finish with unexplained missing information.
 6. Run accessibility, keyboard, scaling, dark/light theme, and plain-language review.
@@ -606,26 +587,24 @@ Tests:
 
 Exit criteria:
 
-- A new user can install and configure the app without the README or knowledge of entity domains, display topology names, tokens, or certificate terminology beyond the explanations shown.
+- A new user can install and configure the app without the README or knowledge of entity domains, display topology names, or token-storage details.
 
-### Milestone 9 — MSIX, upgrade, and release candidate
+### Milestone 9 — conventional installer, upgrade, and release candidate
 
-Steps:
+1. Configure self-contained unpackaged x64 publishing.
+2. Add application/installer icons, stable installer identity, versioning, and per-user defaults.
+3. Add the pinned Inno Setup definition and `Build-Installer.ps1`.
+4. Verify one application executable in the installed payload and exclude `createdump.exe` and `RestartAgent.exe`.
+5. Test setup, installed launch, upgrade/repair, optional startup, and uninstall.
+6. Publish Setup.exe, SHA-256, release notes, and separate symbols in CI.
+7. Provide `Run-Development.ps1` for no-install development.
 
-1. Configure single-project MSIX and x64 release publishing.
-2. Add icons, package metadata, capabilities, StartupTask declaration, and versioning.
-3. Sign a private test package and create the consent-based development install helper.
-4. Test clean install, upgrade over an older version, uninstall, and retained user-data behavior.
-5. Add CI for restore/build/test/package/checksum and artifact retention.
-6. Optionally add `.appinstaller` generation for GitHub Releases.
-7. Perform a multi-day live soak test and deliberately exercise failure recovery.
-8. Produce concise installation, migration, recovery, and release notes.
+Acceptance:
 
-Exit criteria:
-
-- A double-clickable signed MSIX installs on a clean Windows 11 user account.
+- `SteamStation-Setup.exe` presents a conventional wizard and installs without certificate trust or elevation.
 - Startup, tray behavior, upgrades, and uninstall are verified.
-- The live acceptance checklist passes repeatedly.
+- Settings/data retention behavior is documented.
+- CI retains symbols separately and never publishes private device data.
 
 ### Milestone 10 — Cutover
 
@@ -661,7 +640,7 @@ Exit criteria:
 | HA reports transient or misleading state | Capability-based entity choice and stability-window verification |
 | TV firmware changes remote-key timing | Named vendor strategy and configurable waits |
 | A self-signed certificate expires or changes | Explicit host-scoped validation bypass; no certificate pinning |
-| Package signing makes private installation confusing | Consent-based development helper, then trusted release signing |
+| Downloaded unsigned setup triggers SmartScreen reputation warning | Document Unknown publisher behavior; optional future code signing affects reputation only |
 | App and old scripts race | Single coordinator rule and staged cutover |
 | Dependency versions age | Central version pinning, automated tests, scheduled supported-version review |
 
@@ -670,9 +649,6 @@ Exit criteria:
 - [Windows App SDK and WinUI overview](https://learn.microsoft.com/en-us/windows/apps/)
 - [Windows development platform options](https://learn.microsoft.com/en-us/windows/apps/develop/platform/)
 - [Windows App SDK deployment overview](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/deploy-overview)
-- [Single-project MSIX packaging](https://learn.microsoft.com/en-us/windows/apps/windows-app-sdk/single-project-msix)
-- [Startup task manifest extension](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/desktop-to-uwp-extensions)
-- [`StartupTask.RequestEnableAsync`](https://learn.microsoft.com/en-us/uwp/api/windows.applicationmodel.startuptask.requestenableasync)
 - [`Shell_NotifyIconW`](https://learn.microsoft.com/en-us/windows/win32/api/shellapi/nf-shellapi-shell_notifyiconw)
 - [`SetWinEventHook`](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwineventhook)
 - [Why interactive UI should not run as a Windows service](https://learn.microsoft.com/en-us/windows/win32/services/interactive-services)

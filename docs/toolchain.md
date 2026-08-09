@@ -1,27 +1,25 @@
 # Toolchain baseline
 
-SteamStation targets one pinned Windows 11 x64 baseline. Dependency updates require the same format, test, repository, package, signature, and applicable live-hardware gates.
+SteamStation targets Windows 11 x64 with a pinned development and installer toolchain.
 
-## Pinned versions
-
-- .NET 10 LTS; SDK feature band pinned by `global.json` (currently 10.0.302).
-- Windows 11 version 24H2, build 26100 minimum.
-- Windows App SDK 2.3.1, centrally pinned in `Directory.Packages.props`.
+- .NET 10 LTS; SDK 10.0.302 pinned by `global.json`.
+- Windows 11 build 26100 minimum.
+- Windows App SDK 2.3.1, used by the unpackaged self-contained WinUI application.
+- Inno Setup 7.0.2, restored as a pinned private build dependency.
 - `win-x64` runtime and x64 solution/platform configuration.
 
-## Packaging decision
+## Distribution decision
 
-SteamStation uses Windows App SDK single-project MSIX and publishes self-contained for x64. The package identity is `org.steamstation.app`, the executable and user-data product name are `SteamStation`, and the current independent publisher is `CN=SteamStation Development`.
+The release artifact is the conventional per-user `SteamStation-Setup.exe`, not MSIX. It installs under the current user's LocalAppData, requires no elevation or certificate trust, registers with Installed apps, supplies the normal uninstaller, and optionally creates desktop and sign-in-start entries.
 
-CI has no private key and therefore labels its package artifact unsigned. A signed artifact is produced with `scripts/Build-SignedRelease.ps1` and a private key supplied from the CurrentUser certificate store. The public certificate is exported beside the package; trust is always an explicit installation decision. SteamStation is not Microsoft Store signed.
+The application publish is self-contained. `SteamStation.exe` is the only executable in the application payload; PDBs are retained separately. The installer itself and its standard uninstaller are installation infrastructure, not alternate application/recovery binaries.
 
-PDBs are retained separately from the installable package. The MSIX contains exactly one executable and declares the StartupTask.
+CI and local builds use `scripts/Build-Installer.ps1`. Development uses `scripts/Run-Development.ps1` without installation.
 
 ## Maintenance references
 
 - [.NET support policy](https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core)
-- [Windows SDK overview](https://learn.microsoft.com/en-us/windows/apps/windows-sdk/)
 - [Windows App SDK stable-channel release notes](https://learn.microsoft.com/en-us/windows/apps/windows-app-sdk/stable-channel)
-- [Single-project MSIX packaging](https://learn.microsoft.com/en-us/windows/apps/windows-app-sdk/single-project-msix)
+- [Inno Setup](https://jrsoftware.org/isinfo.php)
 
-These pages are time-sensitive inputs. Recheck them before changing a pin; this document records the chosen baseline rather than claiming a version will remain current indefinitely.
+Recheck time-sensitive inputs before changing a pinned version.

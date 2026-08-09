@@ -85,14 +85,14 @@ configured Home Assistant connection to change TV power and input. Before the fi
 state-changing check, verify the app's Return to desktop behavior and the documented standard Windows `Win+P` recovery.
 Keep every operation bounded, preserve redacted evidence, restore the desktop/device
 state after each check, and stop on any unsafe or ambiguous condition. This authority
-does not include trusting certificates, enabling startup, installing packages, changing
+does not include enabling startup, installing the application, changing
 unrelated machine state, or exposing credentials without separate authorization.
 
 Work autonomously through all milestones. Do not stop after scaffolding, compilation, a mock UI, a successful unit-test run, or an individual milestone. Do not ask the user to “take a look,” “try the current build,” or evaluate an incomplete application.
 
 User interaction is appropriate only when:
 
-- a required action needs new authority, such as installing tooling, trusting a development certificate, enabling a startup task, or operating external hardware;
+- a required action needs new authority, such as installing tooling, enabling startup, running an installer, or operating external hardware;
 - a material product choice is not defined by the design and cannot safely be inferred;
 - final real-hardware acceptance is ready: all implementation, review, packaging, installation preparation, and agent-run checks have passed, and only a precise physical observation/action by the user remains.
 
@@ -106,7 +106,7 @@ Do not claim success for unavailable or skipped tests. Do not substitute source 
 - Preserve the working PowerShell prototype unchanged.
 - Keep SteamStation self-contained and movable as a standalone repository.
 - Do not reset, overwrite, or clean unrelated user work.
-- Do not install SDKs, trust certificates, alter startup configuration, operate the TV/display/Home Assistant, or change other machine state without the authority required for that action.
+- Do not install SDKs, alter startup configuration, operate the TV/display/Home Assistant, or change other machine state without the authority required for that action.
 - Use redacted or synthetic fixtures; never commit local credentials or device-specific secrets.
 - Do not commit or push unless the user explicitly requests it.
 - Use **SteamStation** consistently and do not reintroduce alternative names.
@@ -120,7 +120,7 @@ Apply the design's verification requirements continuously, not only at the end. 
 - run focused checks before review and broader milestone gates after fixes;
 - distinguish unit/integration evidence from real Windows/Steam/TV/Home Assistant observations;
 - verify the application directory independently of the parent repository;
-- validate the complete MSIX install, upgrade, launch, startup setting, and uninstall lifecycle;
+- validate the complete conventional Setup.exe install, upgrade, launch, startup setting, and uninstall lifecycle;
 - perform repeated live end-to-end transitions before cutover;
 - ship exactly one SteamStation executable, invoke no prototype PowerShell commands, verify Return to desktop, and document standard Windows `Win+P` recovery;
 - run the complete final gate in the design after the last fix, not merely before final review.

@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.Win32;
 using SteamStation.Core.Configuration;
 using SteamStation.Core.Automation;
 using SteamStation.Core.Diagnostics;
@@ -9,7 +10,6 @@ using SteamStation.Windows.Migration;
 using SteamStation.Triggers.Steam;
 using global::Windows.Storage;
 using global::Windows.Storage.Pickers;
-using global::Windows.ApplicationModel;
 using global::Windows.System;
 using WinRT.Interop;
 
@@ -267,28 +267,48 @@ public sealed partial class MainPage : Page
         if (!_settings.General.SetupCompleted) { var back = WizardButton("Back", false); back.Click += (_, _) => Select("Devices"); var next = WizardButton("Next"); next.Click += (_, _) => Select("Input"); FormPanel.Children.Add(WizardRow(back, next)); }
     }
 
-    private static async Task LoadStartupStateAsync(CheckBox checkBox)
+    private const string StartupRunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private const string StartupApprovedKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+    private const string StartupValueName = "SteamStation";
+
+    private static string StartupCommand
     {
-        try
+        get
         {
-            StartupTask task = await StartupTask.GetAsync("SteamStationStartup");
-            checkBox.IsChecked = task.State is StartupTaskState.Enabled or StartupTaskState.EnabledByPolicy;
-            if (task.State == StartupTaskState.DisabledByUser) { checkBox.IsEnabled = false; checkBox.Content = "Start when I sign in (disabled in Windows Startup apps)"; }
-            else if (task.State == StartupTaskState.DisabledByPolicy) { checkBox.IsEnabled = false; checkBox.Content = "Start when I sign in (blocked by policy)"; }
-            else if (task.State == StartupTaskState.EnabledByPolicy) { checkBox.IsEnabled = false; checkBox.Content = "Start when I sign in (required by policy)"; }
+            string executable = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "SteamStation.exe");
+            return $"\"{executable}\" --startup";
         }
-        catch (Exception) { checkBox.IsEnabled = false; checkBox.Content = "Start when I sign in (unavailable for this installation)"; }
     }
-    private static async Task<bool> SetStartupStateAsync(bool enabled)
+
+    private static Task LoadStartupStateAsync(CheckBox checkBox)
     {
         try
         {
-            StartupTask task = await StartupTask.GetAsync("SteamStationStartup");
-            if (enabled && task.State == StartupTaskState.Disabled) return await task.RequestEnableAsync() is StartupTaskState.Enabled or StartupTaskState.EnabledByPolicy;
-            if (!enabled && task.State == StartupTaskState.Enabled) task.Disable();
-            return enabled ? task.State is StartupTaskState.Enabled or StartupTaskState.EnabledByPolicy : task.State is not StartupTaskState.Enabled;
+            using RegistryKey? key = Registry.CurrentUser.OpenSubKey(StartupRunKey);
+            checkBox.IsChecked = string.Equals(key?.GetValue(StartupValueName) as string, StartupCommand, StringComparison.OrdinalIgnoreCase);
         }
-        catch (Exception) { return false; }
+        catch (Exception)
+        {
+            checkBox.IsEnabled = false;
+            checkBox.Content = "Start when I sign in (unavailable for this installation)";
+        }
+        return Task.CompletedTask;
+    }
+
+    private static Task<bool> SetStartupStateAsync(bool enabled)
+    {
+        try
+        {
+            using RegistryKey key = Registry.CurrentUser.CreateSubKey(StartupRunKey, writable: true);
+            if (enabled) key.SetValue(StartupValueName, StartupCommand, RegistryValueKind.String);
+            else key.DeleteValue(StartupValueName, throwOnMissingValue: false);
+            using RegistryKey? approval = Registry.CurrentUser.OpenSubKey(StartupApprovedKey, writable: true);
+            approval?.DeleteValue(StartupValueName, throwOnMissingValue: false);
+            using RegistryKey? verification = Registry.CurrentUser.OpenSubKey(StartupRunKey);
+            bool registered = string.Equals(verification?.GetValue(StartupValueName) as string, StartupCommand, StringComparison.OrdinalIgnoreCase);
+            return Task.FromResult(enabled == registered);
+        }
+        catch (Exception) { return Task.FromResult(false); }
     }
 
     private void ShowDiagnostics()

@@ -3,7 +3,7 @@
 This ledger contains no credentials, private endpoints, entity IDs, machine names,
 or personal paths.
 
-Overall status: repository implementation, automated verification, signed packaging, and the exercised Windows/display lifecycle are complete. The unchecked installed end-to-end hardware scenarios in docs/acceptance-checklist.md remain release/cutover evidence and are not claimed as passes.
+Overall status: repository implementation, automated verification, conventional installer build, and the exercised Windows/display lifecycle are complete. The unchecked installed end-to-end hardware scenarios in docs/acceptance-checklist.md remain release/cutover evidence and are not claimed as passes.
 
 ## Milestone 0 — Baseline and decisions
 
@@ -18,7 +18,7 @@ Acceptance evidence:
 - Two connected displays have privacy-safe aliases. The user explicitly confirms
   that the prototype enters TV mode and returns without issues.
 - Windows 11 build 26100+, .NET SDK 10.0.302, Windows App SDK 2.3.1, x64,
-  package identity `org.steamstation.app`, and development publisher are pinned.
+  stable installer identity/version and per-user installation are pinned.
 - The isolated application directory restores, builds, and tests with no parent
   repository or prototype sibling.
 
@@ -93,7 +93,7 @@ Commands and outcomes:
 - Release x64: Core 47/47 and toolchain 1/1 tests passed.
 - `dotnet format SteamStation.sln --verify-no-changes --no-restore`: exit 0.
 - `scripts\Verify-Repository.ps1`: exit 0; 74 text files checked, including untracked files.
-- Windows Developer Mode was enabled temporarily with explicit user authorization for debug-package registration and removed after verification.
+- Earlier packaged-debug verification used temporary Developer Mode; it was removed. The supported unpackaged application and conventional installer do not use it.
 - Packaged app acceptance: tray-only launch passed; a second activation redirected to the original PID; a `TaskbarCreated` broadcast left the process healthy; `--exit` closed it cleanly. The compact Settings window also launched responsively and exited cleanly.
 - Runtime acceptance exposed and corrected two XAML-only failures: missing WinUI control resources and unsupported placeholder icon names.
 
@@ -164,11 +164,11 @@ Status: implementation and automated verification complete; full installed exter
 
 ## Milestone 8 - Setup and startup
 
-Status: implementation and packaged UI verification complete; target-account sign-in observation remains listed in `docs/acceptance-checklist.md`. Compact navigation follows Device control, Displays, Input selection, General, and Diagnostics. First-run Back/Next controls use a visually separated footer; only the last step says Finish setup. General provides the completion summary. Automatic monitoring is blocked until required setup is complete. Packaged StartupTask declaration, enable/disable state, Task Manager/policy explanations, startup tray-only activation, keyboard-native controls, compact scaling, and theme-aware WinUI resources are implemented.
+Status: implementation and unpackaged UI verification complete; target-account sign-in observation remains listed in `docs/acceptance-checklist.md`. Compact navigation follows Device control, Displays, Input selection, General, and Diagnostics. First-run Back/Next controls use a visually separated footer; only the last step says Finish setup. General provides the completion summary. Automatic monitoring is blocked until required setup is complete. Conventional current-user startup registration, General-page enable/disable, Windows Startup apps access, `--startup` tray-only activation, keyboard-native controls, compact scaling, and theme-aware WinUI resources are implemented.
 
 ## Milestone 9 - Package and release candidate
 
-Status: complete. Single-project x64 self-contained MSIX publishing, package identity/version/assets, StartupTask, CI restore/format/test/unsigned-package/checksum flow, separate PDB symbol artifact, verified signed-release script with an externally supplied certificate, consent-based current-user development install helper, installation/recovery guidance, and release notes are present. The optional runtime crash helper is excluded: package inspection finds exactly `SteamStation.exe`. Development signing subject matches the manifest; the ignored private key is never committed.
+Status: complete. Self-contained unpackaged x64 publishing, stable version/assets, conventional per-user Inno Setup wizard, current-user startup registration, CI restore/format/test/installer/checksum flow, separate PDB symbols, fast no-install development launch, installation/recovery guidance, and release notes are present. `createdump.exe` and the unused Windows App SDK `RestartAgent.exe` are excluded and the installer build requires exactly `SteamStation.exe` in the application payload. No certificate, Developer Mode, package identity, or administrator access is required.
 
 ## Milestone 10 - Cutover
 
@@ -176,10 +176,10 @@ Status: repository cutover implementation complete; final live cutover is not cl
 
 ## Consolidated verification and review
 
-- Release suites: 113/113 pass (Core 65, Windows 24, Home Assistant 13, Steam 10, toolchain 1).
+- Release suites: 114/114 pass (Core 66, Windows 24, Home Assistant 13, Steam 10, toolchain 1).
 - Format verification and repository one-executable/no-prototype invariant pass.
-- The final Release MSIX is self-contained and development-signed by `scripts/Build-SignedRelease.ps1`; the script verifies the signer and exactly one executable. CI labels its keyless package artifact as unsigned and retains PDBs separately.
-- Install, same-version repair/update, and uninstall were exercised successfully. Temporary package registration, certificate-store entries, and Developer Mode were removed afterward.
+- `scripts/Build-Installer.ps1` produces the self-contained conventional `SteamStation-Setup.exe`, verifies exactly one application executable, and emits SHA-256. CI publishes Setup.exe and retains PDBs separately.
+- The earlier MSIX install/repair/uninstall experiment was removed from the release design. Conventional setup install, installed launch, and uninstall are verified separately; it creates no certificate or Developer Mode state.
 - Live display inventory found exactly two connected stable monitor identities; a bounded target/desktop cycle and exact quality restore passed.
 - Initial independent final review reported display identity/quality/HDR, recovery, freshness, timing, validation, pause, formatting, and packaging gaps. The implementation was corrected; later review findings on tested-device persistence, signing reproducibility, responsive layout, symbols, and evidence wording were also corrected.
 - Prototype functionality remains accepted from the user as baseline; prototype commands were not repeated.

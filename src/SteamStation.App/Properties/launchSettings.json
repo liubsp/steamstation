@@ -1,9 +1,6 @@
 {
   "profiles": {
-    "SteamStation.App (Package)": {
-      "commandName": "MsixPackage"
-    },
-    "SteamStation.App (Unpackaged)": {
+    "SteamStation.App": {
       "commandName": "Project"
     }
   }

@@ -1,8 +1,10 @@
 # Build and release
 
-## Automated gate
+## Development run
 
-From the SteamStation directory:
+`./scripts/Run-Development.ps1` publishes an unpackaged Debug build to `artifacts/unpackaged/` and starts it. Use `-NoBuild` to relaunch that output immediately. This path requires no installation, package registration, Developer Mode, or certificate trust.
+
+## Automated gate
 
 ```powershell
 dotnet restore .\SteamStation.sln
@@ -11,37 +13,16 @@ dotnet test .\SteamStation.sln -c Release --no-restore
 .\scripts\Verify-Repository.ps1
 ```
 
-The repository verifier checks whitespace, exactly one executable project, and absence of prototype PowerShell references in runtime source.
-
-## CI artifacts
-
-GitHub Actions publishes two artifacts:
-
-- `SteamStation-windows-x64-unsigned-ci`: an unsigned MSIX plus checksums. It is intentionally not presented as an installable release.
-- `SteamStation-windows-x64-symbols`: PDB files from the Release publish directory.
-
-The repository and CI contain no signing private key.
-
-## Signed local release
-
-Create or obtain a CurrentUser code-signing certificate whose subject matches the manifest publisher, `CN=SteamStation Development`, then run:
+## Conventional installer
 
 ```powershell
-.\scripts\Build-SignedRelease.ps1 -CertificateThumbprint <40-hex-thumbprint>
+.\scripts\Build-Installer.ps1
 ```
 
-The script:
+The script restores the pinned Inno Setup compiler, publishes a self-contained unpackaged Release build, removes `createdump.exe` and the unused Windows App SDK `RestartAgent.exe`, requires `SteamStation.exe` to be the only application executable in the payload, compiles the per-user setup wizard, and prints SHA-256.
 
-1. reads the expected package version from `Package.appxmanifest`;
-2. publishes Release x64 and selects only the freshly written matching MSIX;
-3. signs it with the supplied CurrentUser private key;
-4. exports the public certificate next to the package;
-5. temporarily trusts that certificate only while `signtool` and Authenticode require a `Valid` result, then removes the temporary trust it added;
-6. verifies that the archive contains only `SteamStation.exe` as an executable; and
-7. prints the package SHA-256 hash.
+Output: `artifacts/installer/SteamStation-Setup.exe`.
 
-The output is under `src/SteamStation.App/AppPackages/SteamStation.App_<version>_x64_Test/`. Keep the `.msix` and `.cer` together. Do not distribute the private key.
+The installer defaults to `%LocalAppData%\Programs\SteamStation`, requires no administrator access, creates a Start-menu shortcut and Installed apps entry, optionally creates a desktop shortcut and sign-in startup entry, and includes the standard uninstaller. PDBs remain a separate CI artifact.
 
-## Installation lifecycle
-
-Private packages require explicit certificate trust before installation. Upgrade or same-version repair preserves package-managed user data; uninstall removes the package and its package-managed data. See [Installation and recovery](installation-and-recovery.md).
+The setup executable is currently unsigned. Windows may show SmartScreen/Unknown publisher for a file downloaded from the Internet, but installation does not require importing or trusting a certificate. Code signing can be added later solely for publisher reputation; it is not part of installation mechanics.

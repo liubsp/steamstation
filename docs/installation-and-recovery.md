@@ -1,11 +1,13 @@
 # Installation and recovery
 
-SteamStation supports Windows 11 x64 and stores settings per Windows user. SteamStation is independently distributed. Install its `.msix` only after explicitly trusting the accompanying public signing certificate for the current user; verify that both files came from the same trusted source. It is not Microsoft Store signed.
+Run `SteamStation-Setup.exe` and follow the familiar per-user wizard. The default location is `%LocalAppData%\Programs\SteamStation`; no administrator access, Developer Mode, package registration, or certificate installation is required.
 
-Open SteamStation from Start, complete Device control, Displays, and Input selection, test the choices, then enable automatic Steam monitoring. The sign-in option is off by default and Windows always controls its final state; if Task Manager disables it, re-enable it there.
+The wizard creates a Start-menu shortcut and an Installed apps entry. Desktop shortcut and Start with Windows are optional. The same startup setting remains available on the app's General page and uses the current user's standard Windows Run registration.
 
-The tray menu provides **Return to desktop** even when Home Assistant or the network is unavailable: the desktop display is restored before TV shutdown is attempted. If display recovery is ever needed without SteamStation, press **Win+P**, use the arrow keys to choose the normal desktop screen, and press Enter.
+Open SteamStation, complete Device control, Displays, and Input selection, test the choices, then enable automatic Steam monitoring.
 
-Uninstall from Settings > Apps > Installed apps > SteamStation. Upgrade and repair preserve the app's per-user package data. A normal uninstall removes the package and its package-managed app data; export diagnostics or settings first if they are needed later.
+The tray menu provides Return to desktop even when Home Assistant or the network is unavailable: the desktop display is restored before TV shutdown is attempted. If display recovery is ever needed without SteamStation, press Win+P, choose the normal desktop screen with the arrow keys, and press Enter.
 
-SteamStation ships one application executable. It does not invoke or depend on the former prototype scripts.
+Uninstall from Settings > Apps > Installed apps > SteamStation. Application settings and the encrypted token under `%LocalAppData%\SteamStation` are retained so reinstall/upgrade keeps configuration; delete that folder manually only for a full data reset.
+
+For development, run `scripts\Run-Development.ps1`; installation is not needed.

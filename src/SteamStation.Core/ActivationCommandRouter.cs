@@ -17,7 +17,7 @@ public sealed class ActivationCommandRouter
             return new(ApplicationCommand.TogglePause);
         if (values.Contains("--diagnostics", StringComparer.OrdinalIgnoreCase))
             return new(ApplicationCommand.OpenDiagnostics);
-        if (values.Contains("--tray", StringComparer.OrdinalIgnoreCase))
+        if (values.Contains("--tray", StringComparer.OrdinalIgnoreCase) || values.Contains("--startup", StringComparer.OrdinalIgnoreCase))
             return new(ApplicationCommand.OpenSettings, StartInTray: true);
 
         return new(ApplicationCommand.OpenSettings);

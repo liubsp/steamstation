@@ -3,7 +3,7 @@ param()
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$excludedDirectories = @('bin', 'obj', '.git', '.vs', 'artifacts', 'TestResults', 'AppPackages')
+$excludedDirectories = @('bin', 'obj', '.git', '.vs', 'artifacts', 'TestResults')
 $textExtensions = @(
     '.cs', '.csproj', '.editorconfig', '.manifest', '.gitignore', '.json', '.md', '.props',
     '.ps1', '.sln', '.targets', '.xml', '.xaml', '.yaml', '.yml'
