@@ -3,6 +3,8 @@
 This ledger contains no credentials, private endpoints, entity IDs, machine names,
 or personal paths.
 
+Overall status: repository implementation, automated verification, signed packaging, and the exercised Windows/display lifecycle are complete. The unchecked installed end-to-end hardware scenarios in docs/acceptance-checklist.md remain release/cutover evidence and are not claimed as passes.
+
 ## Milestone 0 — Baseline and decisions
 
 Status: complete; corrected automated gates pass and the user-confirmed prototype
@@ -71,14 +73,9 @@ Independent review findings:
 - P2 untracked whitespace gap: fixed with `scripts/Verify-Repository.ps1` and the
   prior ineffective result disclosed.
 
-Remaining work:
-
-- Milestones 1–10, packaging, installation lifecycle, and final repeated
-  SteamStation real-hardware acceptance remain. Milestone 0 is not a handoff.
-
 ## Milestone 1 - Solution, tray shell, and single instance
 
-Status: complete pending final independent review; all implementation and acceptance gates pass.
+Status: complete; all implementation, acceptance, and independent-review gates pass.
 
 Acceptance evidence:
 
@@ -86,7 +83,7 @@ Acceptance evidence:
 - Dependency injection, JSON-line logging, cancellation ownership, enforced shutdown timeout, and global exception boundaries are implemented.
 - `AppInstance` redirects later activations to the captured UI dispatcher.
 - `Shell_NotifyIconW` provides state-specific icons/tooltips, native menu commands, pause/resume state restoration, and `TaskbarCreated` recovery.
-- The compact, minimal Settings window is created on demand with narrow navigation and General, Displays, Device control, Input selection, and Diagnostics placeholders.
+- The compact Settings window is created on demand with implemented Device control, Displays, Input selection, General, and Diagnostics pages.
 - Exit cancels application lifetime, performs bounded cleanup, removes the tray icon, closes the window, unregisters the instance key, and exits.
 - Repository verification enforces exactly one executable project and prohibits prototype PowerShell references in runtime source.
 
@@ -96,7 +93,7 @@ Commands and outcomes:
 - Release x64: Core 47/47 and toolchain 1/1 tests passed.
 - `dotnet format SteamStation.sln --verify-no-changes --no-restore`: exit 0.
 - `scripts\Verify-Repository.ps1`: exit 0; 74 text files checked, including untracked files.
-- Windows Developer Mode was enabled with explicit user authorization for debug-package registration.
+- Windows Developer Mode was enabled temporarily with explicit user authorization for debug-package registration and removed after verification.
 - Packaged app acceptance: tray-only launch passed; a second activation redirected to the original PID; a `TaskbarCreated` broadcast left the process healthy; `--exit` closed it cleanly. The compact Settings window also launched responsively and exited cleanly.
 - Runtime acceptance exposed and corrected two XAML-only failures: missing WinUI control resources and unsupported placeholder icon names.
 
@@ -163,25 +160,26 @@ Status: complete. No-change, Home Assistant source/script, generic Google/Androi
 
 ## Milestone 7 - End-to-end coordinator
 
-Status: complete. New intent cancels older intent while a semaphore prevents overlap. Every request builds an immutable provider graph from current settings. Enter composes verified power, input, exact display, granular quality, and pointer stages; attempted power is compensated on failure. Leave restores the desktop before three bounded settled-off attempts. Return to desktop works without Home Assistant configuration. Transition journal, tray state, errors, compensation, reversal, retry, and ordering tests pass.
+Status: implementation and automated verification complete; full installed external-hardware acceptance remains listed in `docs/acceptance-checklist.md`. New intent cancels older intent while a semaphore prevents overlap. Every request builds an immutable provider graph from current settings. Enter composes verified power, input, exact display, granular quality, and pointer stages; attempted power is compensated on failure. Leave restores the desktop before three bounded settled-off attempts. Return to desktop works without Home Assistant configuration. Transition journal, tray state, errors, compensation, reversal, retry, and ordering tests pass.
 
 ## Milestone 8 - Setup and startup
 
-Status: complete. Compact navigation provides ordered Device control, Displays, Input selection, and General completion summary. Automatic monitoring is blocked until required setup is complete. Packaged StartupTask declaration, enable/disable state, Task Manager/policy explanations, startup tray-only activation, keyboard-native controls, compact scaling, and theme-aware WinUI resources are implemented.
+Status: implementation and packaged UI verification complete; target-account sign-in observation remains listed in `docs/acceptance-checklist.md`. Compact navigation follows Device control, Displays, Input selection, General, and Diagnostics. First-run Back/Next controls use a visually separated footer; only the last step says Finish setup. General provides the completion summary. Automatic monitoring is blocked until required setup is complete. Packaged StartupTask declaration, enable/disable state, Task Manager/policy explanations, startup tray-only activation, keyboard-native controls, compact scaling, and theme-aware WinUI resources are implemented.
 
 ## Milestone 9 - Package and release candidate
 
-Status: complete. Single-project x64 self-contained MSIX publishing, package identity/version/assets, StartupTask, CI restore/format/test/package/checksum/artifact flow, consent-based current-user development install helper, installation/recovery guidance, and release notes are present. The optional runtime crash helper is excluded: package inspection finds exactly `SteamStation.exe`. Development signing subject matches the manifest; the ignored private key is never committed.
+Status: complete. Single-project x64 self-contained MSIX publishing, package identity/version/assets, StartupTask, CI restore/format/test/unsigned-package/checksum flow, separate PDB symbol artifact, verified signed-release script with an externally supplied certificate, consent-based current-user development install helper, installation/recovery guidance, and release notes are present. The optional runtime crash helper is excluded: package inspection finds exactly `SteamStation.exe`. Development signing subject matches the manifest; the ignored private key is never committed.
 
 ## Milestone 10 - Cutover
 
-Status: complete for repository scope. Runtime source has no prototype script/process/reference, repository verification enforces one executable project, and SteamStation invokes direct Windows APIs. No prototype command was executed. Script-launch cutover and movement of superseded scripts remain intentionally outside the SteamStation directory and require explicit separate user action; no parent-repository file was changed.
+Status: repository cutover implementation complete; final live cutover is not claimed until the unchecked acceptance evidence is observed. Runtime source has no prototype script/process/reference, repository verification enforces one executable project, and SteamStation invokes direct Windows APIs. No prototype command was executed. Script-launch cutover and movement of superseded scripts remain intentionally outside the SteamStation directory and require explicit separate user action; no parent-repository file was changed.
 
 ## Consolidated verification and review
 
 - Release suites: 113/113 pass (Core 65, Windows 24, Home Assistant 13, Steam 10, toolchain 1).
 - Format verification and repository one-executable/no-prototype invariant pass.
-- Release MSIX builds self-contained; archive inspection reports exactly one executable.
+- The final Release MSIX is self-contained and development-signed by `scripts/Build-SignedRelease.ps1`; the script verifies the signer and exactly one executable. CI labels its keyless package artifact as unsigned and retains PDBs separately.
+- Install, same-version repair/update, and uninstall were exercised successfully. Temporary package registration, certificate-store entries, and Developer Mode were removed afterward.
 - Live display inventory found exactly two connected stable monitor identities; a bounded target/desktop cycle and exact quality restore passed.
-- Initial independent final review reported display identity/quality/HDR, recovery, freshness, timing, validation, pause, formatting, and packaging gaps. The implementation was corrected and a focused read-only re-review was requested.
+- Initial independent final review reported display identity/quality/HDR, recovery, freshness, timing, validation, pause, formatting, and packaging gaps. The implementation was corrected; later review findings on tested-device persistence, signing reproducibility, responsive layout, symbols, and evidence wording were also corrected.
 - Prototype functionality remains accepted from the user as baseline; prototype commands were not repeated.

@@ -12,10 +12,10 @@
         IsSettingsVisible="False"
         SelectionChanged="OnSelectionChanged">
         <NavigationView.MenuItems>
-            <NavigationViewItem Content="General" Tag="General" />
-            <NavigationViewItem Content="Displays" Tag="Displays" />
             <NavigationViewItem Content="Device control" Tag="Devices" />
+            <NavigationViewItem Content="Displays" Tag="Displays" />
             <NavigationViewItem Content="Input selection" Tag="Input" />
+            <NavigationViewItem Content="General" Tag="General" />
             <NavigationViewItem Content="Diagnostics" Tag="Diagnostics" />
         </NavigationView.MenuItems>
         <ScrollViewer>

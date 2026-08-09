@@ -1,3 +1,5 @@
+> Historical implementation-orchestration prompt. It records the constraints used to build SteamStation; use README.md and the linked current-state docs for development, release, installation, and acceptance status.
+
 # SteamStation implementation kickoff prompt
 
 Copy the prompt below into a new Codex task whose workspace is either the repository currently containing `steamstation/` or the future standalone SteamStation repository.

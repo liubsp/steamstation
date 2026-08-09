@@ -44,7 +44,7 @@ public sealed partial class MainPage : Page
         _automation = services.GetRequiredService<AutomationService>();
         _automationNotifier = services.GetRequiredService<AppAutomationNotifier>();
         Loaded += OnLoaded;
-        Navigation.SelectedItem = Navigation.MenuItems[0];
+        Navigation.SelectedItem = Navigation.MenuItems.OfType<NavigationViewItem>().Single(item => Equals(item.Tag, "General"));
     }
 
     public void SelectDiagnostics() => Select("Diagnostics");
@@ -175,15 +175,18 @@ public sealed partial class MainPage : Page
         {
             string entityId = choices.SelectedItem is ComboBoxItem selected && selected.Tag is string id ? id : choices.Text.Trim();
             if (string.IsNullOrWhiteSpace(entityId)) { SetStatus("Select or enter an entity ID first."); return; }
-            _settings = _settings with { Control = _settings.Control with { PowerEntityId = entityId, StateEntityId = entityId } };
-            await _settingsStore.SaveAsync(_settings);
             ProviderTestResult result = await _controlProvider.TestEntityAsync(entityId, CancellationToken.None);
+            if (result.Success)
+            {
+                _settings = _settings with { Control = _settings.Control with { PowerEntityId = entityId, StateEntityId = entityId } };
+                await _settingsStore.SaveAsync(_settings);
+            }
             SetStatus(result.Message);
         };
         FormPanel.Children.Add(choices);
         FormPanel.Children.Add(Row(save, delete, test));
         FormPanel.Children.Add(Row(discover, testDevice));
-        if (!_settings.General.SetupCompleted) { var next = new Button { Content = "Continue to Displays" }; next.Click += (_, _) => Select("Displays"); FormPanel.Children.Add(next); }
+        if (!_settings.General.SetupCompleted) { var next = WizardButton("Next"); next.Click += (_, _) => Select("Displays"); FormPanel.Children.Add(WizardRow(null, next)); }
         _ = UpdateTokenStatusAsync();
     }
 
@@ -225,7 +228,7 @@ public sealed partial class MainPage : Page
         test.Click += async (_, _) => { AppSettings candidate = Candidate(); InputResult result = await _automation.TestInputAsync(candidate); if (result.Success) { _settings = candidate; await SaveSettingsAsync("Input test passed and the choice was saved."); } else SetStatus(result.Error ?? "Input test failed."); };
         save.Click += async (_, _) => { if (accept.IsChecked != true) { SetStatus("Tick the explicit acceptance box or run the test first."); return; } _settings = Candidate(); await SaveSettingsAsync("Untested input choice saved by explicit acceptance."); };
         FormPanel.Children.Add(provider); FormPanel.Children.Add(entity); FormPanel.Children.Add(value); FormPanel.Children.Add(hdmi); FormPanel.Children.Add(accept); FormPanel.Children.Add(Row(test, save));
-        if (!_settings.General.SetupCompleted) { var back = new Button { Content = "Back" }; back.Click += (_, _) => Select("Displays"); var finish = new Button { Content = "Finish setup" }; finish.Click += async (_, _) => await CompleteSetupAsync(); FormPanel.Children.Add(Row(back, finish)); }
+        if (!_settings.General.SetupCompleted) { var back = WizardButton("Back", false); back.Click += (_, _) => Select("Displays"); var finish = WizardButton("Finish setup"); finish.Click += async (_, _) => await CompleteSetupAsync(); FormPanel.Children.Add(WizardRow(back, finish)); }
     }
     private async Task ShowDisplaysAsync()
     {
@@ -261,7 +264,7 @@ public sealed partial class MainPage : Page
         };
         FormPanel.Children.Add(desk); FormPanel.Children.Add(play); FormPanel.Children.Add(quality); FormPanel.Children.Add(hdr); FormPanel.Children.Add(Row(keepWidth, keepHeight)); FormPanel.Children.Add(Row(keepRefresh, keepHdr)); FormPanel.Children.Add(save);
         if (found.Count != 2) SetStatus($"Exactly two connected screens are required; found {found.Count}.");
-        if (!_settings.General.SetupCompleted) { var back = new Button { Content = "Back" }; back.Click += (_, _) => Select("Devices"); var next = new Button { Content = "Continue to Input selection" }; next.Click += (_, _) => Select("Input"); FormPanel.Children.Add(Row(back, next)); }
+        if (!_settings.General.SetupCompleted) { var back = WizardButton("Back", false); back.Click += (_, _) => Select("Devices"); var next = WizardButton("Next"); next.Click += (_, _) => Select("Input"); FormPanel.Children.Add(WizardRow(back, next)); }
     }
 
     private static async Task LoadStartupStateAsync(CheckBox checkBox)
@@ -403,6 +406,24 @@ public sealed partial class MainPage : Page
         HorizontalAlignment = HorizontalAlignment.Left,
     };
 
+    private static Button WizardButton(string text, bool accent = true)
+    {
+        var button = new Button { Content = text, MinWidth = 88 };
+        if (accent && Application.Current.Resources.TryGetValue("AccentButtonStyle", out object value) && value is Style style) button.Style = style;
+        return button;
+    }
+
+    private static Grid WizardRow(Button? back, Button next)
+    {
+        var grid = new Grid { Margin = new Thickness(0, 14, 0, 0), HorizontalAlignment = HorizontalAlignment.Stretch, ColumnSpacing = 8 };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        if (back is not null) { Grid.SetColumn(back, 1); grid.Children.Add(back); }
+        Grid.SetColumn(next, 2);
+        grid.Children.Add(next);
+        return grid;
+    }
     private static StackPanel Row(params UIElement[] children)
     {
         var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };

@@ -21,8 +21,13 @@ jobs:
       - run: Get-ChildItem -Recurse src/SteamStation.App/AppPackages -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $($_.Path)" } | Set-Content checksums.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: SteamStation-windows-x64
+          name: SteamStation-windows-x64-unsigned-ci
           path: |
             src/SteamStation.App/AppPackages/**
             checksums.txt
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SteamStation-windows-x64-symbols
+          path: src/SteamStation.App/bin/x64/Release/**/publish/*.pdb
           if-no-files-found: error

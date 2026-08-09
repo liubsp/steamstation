@@ -210,51 +210,34 @@ public interface ISettingsStore { Task<AppSettings> LoadAsync(CancellationToken 
 
 The UI depends on application services and provider descriptors, not PowerShell processes or concrete Home Assistant/TCL types. Windows, Steam, Home Assistant, Google TV, and TCL details remain in separate integration projects.
 
-### Proposed source layout
+### Implemented source layout
 
-The new implementation is a sibling of the working PowerShell prototype, not a child of it. It must be self-contained so its directory can later become the root of a standalone Git repository by moving it unchanged. The current repository layout is:
+SteamStation is self-contained and can become a standalone repository without changes:
 
 ```text
-tv-mode/                             Existing PowerShell prototype; read-only behavioral reference
-steamstation/                         Self-contained new application/repository root
-  .editorconfig
-  .github/
-    workflows/
-  .gitignore
-  Directory.Build.props
-  Directory.Packages.props
-  global.json
-  LICENSE
-  README.md
-  SteamStation.sln
+steamstation/
+  .github/workflows/build.yml
   docs/
-    architecture.md
-    providers.md
-    migration-from-powershell.md
-  assets/
-  build/
   scripts/
+    Build-SignedRelease.ps1
+    Install-Development.ps1
+    Verify-Repository.ps1
   src/
-    SteamStation.App/                 WinUI shell, tray, activation, view models
-    SteamStation.Core/                state machine, provider contracts, policies
-    SteamStation.Windows/             display and pointer providers
-    SteamStation.Triggers.Steam/      Steam Big Picture trigger provider
-    SteamStation.HomeAssistant/       HA transport, discovery, power/source providers
-    SteamStation.GoogleTv/            generic Google/Android TV providers
-    SteamStation.Tcl/                 TCL Google TV input provider
+    SteamStation.App/
+    SteamStation.Core/
+    SteamStation.Windows/
+    SteamStation.Triggers.Steam/
+    SteamStation.HomeAssistant/
+    SteamStation.GoogleTv/
+    SteamStation.Tcl/
   tests/
     SteamStation.Core.Tests/
     SteamStation.Windows.Tests/
     SteamStation.Triggers.Steam.Tests/
     SteamStation.HomeAssistant.Tests/
-    SteamStation.GoogleTv.Tests/
-    SteamStation.Tcl.Tests/
-  packaging/
-    Package.appxmanifest
-    SteamStation.appinstaller
-    Install.ps1                       private/development signing helper only
+    SteamStation.ToolchainValidation.Tests/
+  SteamStation.sln
 ```
-
 Use `SteamStation` consistently for the directory, solution, namespaces, executable, package identity, and user-data directory.
 
 Standalone-repository rules:
@@ -338,7 +321,7 @@ Logs redact authorization headers, tokens, URLs containing credentials, and sens
 
 ### Decision: MSIX, not MSI
 
-Use the Windows App SDK single-project MSIX model and produce a signed, framework-dependent `SteamStation.msixbundle`.
+Use the Windows App SDK single-project MSIX model and produce a signed, self-contained x64 `SteamStation.msix`.
 
 Why:
 
@@ -349,20 +332,20 @@ Why:
 - optional update checks can be added with an `.appinstaller` file;
 - no custom elevated MSI actions are needed.
 
-Framework-dependent packaging is preferred so the shared Windows App SDK runtime can receive servicing independently. The target .NET LTS and Windows App SDK versions are pinned centrally for reproducible builds and reviewed as a normal dependency-maintenance task.
+The implemented release profile is self-contained so the installed app carries its required .NET runtime. Windows App SDK dependencies and the target .NET/SDK versions remain pinned centrally and are reviewed as normal dependency maintenance.
 
 ### Distribution stages
 
 1. **Developer build:** unpackaged/debug launch from Visual Studio or `dotnet` tooling.
 2. **Private test package:** x64 MSIX signed with a development certificate. `Install.ps1` explains the certificate and asks before trusting it, then opens the package installer. It never silently changes certificate trust.
-3. **Normal release:** MSIX signed by a trusted code-signing certificate. The user double-clicks the package or `.appinstaller`; no certificate setup is required.
+3. **Independent release:** MSIX signed by the project-controlled code-signing identity. When that identity does not chain to a Windows-trusted root, the user must explicitly trust the accompanying public certificate. SteamStation is not distributed through Microsoft Store.
 4. **Optional updates:** publish `SteamStation.appinstaller` and versioned packages in GitHub Releases, with update-on-launch or periodic checks configured in the App Installer manifest.
 
 Do not build an MSI unless a future enterprise deployment environment specifically requires it. MSI would add a second installer technology without improving this per-user application.
 
 ### Build outputs
 
-- `SteamStation_<version>_x64.msixbundle`
+- `SteamStation.App_<version>_x64.msix`
 - `SteamStation.appinstaller` when automatic update hosting is enabled
 - checksums and release notes
 - symbols retained as a separate CI artifact, not installed
