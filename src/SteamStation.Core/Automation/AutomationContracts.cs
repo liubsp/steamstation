@@ -94,12 +94,13 @@ public sealed class StationCoordinator : IDisposable
             Report(TransitionStage.SwitchingDisplay, "Switching to the play display.");
             await _displays.SwitchAsync(StationMode.Target, settings.Displays.TargetDisplayId!, token).ConfigureAwait(false);
             Report(TransitionStage.ApplyingQuality, "Checking display quality.");
-            await _displays.EnsurePinnedQualityAsync(settings.Displays.TargetDisplayId!, new(settings.Displays.PinnedWidth, settings.Displays.PinnedHeight, settings.Displays.PinnedRefreshRate, settings.Displays.PinnedHdr), token).ConfigureAwait(false);
+            DisplayQuality verifiedQuality = await _displays.EnsurePinnedQualityAsync(settings.Displays.TargetDisplayId!, new(settings.Displays.PinnedWidth, settings.Displays.PinnedHeight, settings.Displays.PinnedRefreshRate, settings.Displays.PinnedHdr), token).ConfigureAwait(false);
             Report(TransitionStage.ParkingPointer, "Parking the pointer.");
             await _displays.ParkPointerAsync(token).ConfigureAwait(false);
             CurrentMode = StationMode.Target;
-            Report(TransitionStage.Completed, "Play mode is ready.");
-            return new(true, CurrentMode, TransitionStage.Completed, "Play mode is ready.");
+            string completion = $"Play mode is ready at {verifiedQuality.Width}x{verifiedQuality.Height}, {verifiedQuality.RefreshRate} Hz, HDR {(verifiedQuality.Hdr ? "on" : "off")}.";
+            Report(TransitionStage.Completed, completion);
+            return new(true, CurrentMode, TransitionStage.Completed, completion);
         }
         catch
         {

@@ -188,7 +188,9 @@ public sealed class WindowsDisplayController : IDisplayController
             bool primary = currentMode.dmPositionX == 0 && currentMode.dmPositionY == 0;
             result.Add(new(source.viewGdiDeviceName, target.monitorDevicePath, string.IsNullOrWhiteSpace(target.monitorFriendlyDeviceName) ? source.viewGdiDeviceName : target.monitorFriendlyDeviceName, path.targetInfo.targetAvailable != 0, active, primary, modes, current, supported, enabled, path.targetInfo.adapterId, path.targetInfo.id));
         }
-        return result.DistinctBy(display => display.StableId, StringComparer.OrdinalIgnoreCase).ToList();
+        return result.GroupBy(display => display.StableId, StringComparer.OrdinalIgnoreCase)
+            .Select(paths => paths.OrderByDescending(display => display.Active).First())
+            .ToList();
     }
 
     private static DisplayTopology QueryTopology()

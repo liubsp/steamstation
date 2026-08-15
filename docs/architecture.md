@@ -41,3 +41,5 @@ Settings are atomically stored under `%LOCALAPPDATA%\SteamStation`. The Home Ass
 ## Distribution
 
 `scripts/Run-Development.ps1` publishes and launches the unpackaged self-contained app for iteration. `scripts/Build-Installer.ps1` produces one conventional per-user `SteamStation-Setup.exe`; it does not require MSIX, Developer Mode, or certificate trust.
+
+The TCL sequence includes a fixed 500 ms overlay grace period in addition to the stored menu-open delay before the first Right key. Sign-in startup uses `--startup` and remains hidden in the tray; ordinary launches still open Settings.

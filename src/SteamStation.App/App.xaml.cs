@@ -104,8 +104,8 @@ public partial class App : Application, IDisposable
     private void OnActivated(object? sender, AppActivationArguments args)
     {
         string arguments = args.Data is global::Windows.ApplicationModel.Activation.ILaunchActivatedEventArgs launch ? launch.Arguments : string.Empty;
-        _dispatcher?.TryEnqueue(() =>
-            Dispatch(ActivationCommandRouter.Route(arguments).Command));
+        ActivationRequest request = ActivationCommandRouter.Route(arguments);
+        if (!request.StartInTray) _dispatcher?.TryEnqueue(() => Dispatch(request.Command));
     }
 
     internal async Task SetSteamMonitoringAsync(bool enabled)
