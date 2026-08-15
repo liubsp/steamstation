@@ -72,12 +72,31 @@ internal sealed class AutomationService : IDisposable
         catch (Exception exception) when (exception is not OperationCanceledException) { return new(false, exception.Message); }
     }
 
-    public async Task<PowerResult> TestPowerOnAsync(AppSettings settings, CancellationToken token = default)
+    public async Task<PowerResult> TestPowerAsync(AppSettings settings, CancellationToken token = default)
     {
         if (!Uri.TryCreate(settings.Control.BaseUrl, UriKind.Absolute, out Uri? uri) || string.IsNullOrWhiteSpace(settings.Control.PowerEntityId)) return new(false, "unknown", "Configure Home Assistant and select a remote first.");
         using var transport = new HomeAssistantTransport(new HttpClient(HomeAssistantHttpHandler.Create(uri, settings.Control.AllowUntrustedCertificate)), uri, _secrets);
-        using var graph = new ProviderGraph(transport, new HomeAssistantPowerProvider(transport, settings.Control.PowerEntityId, settings.Control.StateEntityId, CreatePowerOnPolicy(settings)), new NullInputProvider());
-        try { return await graph.Power.TurnOnAsync(token).ConfigureAwait(false); }
+        string powerOffEntity = settings.Input.ProviderId is "tcl-google-tv" or "google-tv-remote" && !string.IsNullOrWhiteSpace(settings.Input.RemoteEntityId)
+            ? settings.Input.RemoteEntityId
+            : settings.Control.PowerEntityId;
+        using var graph = new ProviderGraph(
+            transport,
+            new HomeAssistantPowerProvider(
+                transport,
+                settings.Control.PowerEntityId,
+                settings.Control.StateEntityId,
+                CreatePowerOnPolicy(settings),
+                powerOffPolicy: CreatePowerOffPolicy(settings),
+                powerOffEntityId: powerOffEntity,
+                powerOffStateEntityId: powerOffEntity),
+            new NullInputProvider());
+        try
+        {
+            PowerResult on = await graph.Power.TurnOnAsync(token).ConfigureAwait(false);
+            if (!on.Success) return on with { Error = "Power on failed: " + (on.Error ?? "the Play screen did not become ready.") };
+            PowerResult off = await graph.Power.TurnOffAsync(token).ConfigureAwait(false);
+            return off.Success ? off : off with { Error = "Power off failed: " + (off.Error ?? "the Play screen did not turn off.") };
+        }
         catch (Exception exception) when (exception is not OperationCanceledException) { return new(false, "unknown", exception.Message); }
     }
 

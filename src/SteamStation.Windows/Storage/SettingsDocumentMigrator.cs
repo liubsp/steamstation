@@ -32,10 +32,14 @@ public static class SettingsDocumentMigrator
                 };
             }
         }
-        if (version < 2)
+        if (version < 5)
         {
             node["schemaVersion"] = AppSettings.CurrentSchemaVersion;
-            if (node["input"] is JsonObject input) input["tclMenuOpenDelayMilliseconds"] = 1000;
+            if (node["input"] is JsonObject input)
+            {
+                input["tclMenuStartDelayMilliseconds"] = 2000;
+                input["tclMenuOpenDelayMilliseconds"] = 2000;
+            }
         }
         return node.Deserialize<AppSettings>(options) ?? throw new JsonException("Settings document is empty.");
     }

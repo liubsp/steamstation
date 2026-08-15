@@ -39,7 +39,7 @@ public sealed class CoordinatorTests
     public void QualityPolicyNeverLowersBetterCurrentMode()
         => Assert.True(new DisplayQuality(7680, 4320, 144, true).Meets(new(3840, 2160, 120, true)));
 
-    private static AppSettings Settings() => new() { Displays = new() { DesktopDisplayId = "desk", TargetDisplayId = "play", CalibrationRequired = false } };
+    private static AppSettings Settings() => new() { Displays = new() { DesktopDisplayId = "desk", TargetDisplayId = "play", CalibrationRequired = false }, Timings = new() { InputSettleSeconds = 0 } };
     private sealed class Display(List<string> calls) : IDisplayController
     {
         public Task<IReadOnlyList<DisplayEndpoint>> EnumerateAsync(CancellationToken token = default) => Task.FromResult<IReadOnlyList<DisplayEndpoint>>([]);

@@ -51,19 +51,24 @@ public sealed class StorageAndDiagnosticsTests : IDisposable
         Assert.True(settings.ExtensionData.ContainsKey("futureSection"));
         await store.SaveAsync(settings);
         string migratedDocument = await File.ReadAllTextAsync(paths.SettingsFile);
-        Assert.Contains("\"schemaVersion\": 2", migratedDocument, StringComparison.Ordinal);
+        Assert.Contains($"\"schemaVersion\": {AppSettings.CurrentSchemaVersion}", migratedDocument, StringComparison.Ordinal);
         Assert.Contains("futureSection", migratedDocument, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task VersionOneSettingsNormalizeTclOverlayDelayToOneSecond()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public async Task OlderSettingsNormalizeTclOverlayDelayToProvenTiming(int schemaVersion)
     {
         var paths = new LocalAppDataPaths(_root);
         Directory.CreateDirectory(_root);
-        await File.WriteAllTextAsync(paths.SettingsFile, "{\"schemaVersion\":1,\"input\":{\"tclMenuOpenDelayMilliseconds\":1700}}");
+        await File.WriteAllTextAsync(paths.SettingsFile, $"{{\"schemaVersion\":{schemaVersion},\"input\":{{\"tclMenuOpenDelayMilliseconds\":1700}}}}");
         AppSettings settings = await new AtomicJsonSettingsStore(paths).LoadAsync();
-        Assert.Equal(2, settings.SchemaVersion);
-        Assert.Equal(1000, settings.Input.TclMenuOpenDelayMilliseconds);
+        Assert.Equal(AppSettings.CurrentSchemaVersion, settings.SchemaVersion);
+        Assert.Equal(2000, settings.Input.TclMenuStartDelayMilliseconds);
+        Assert.Equal(2000, settings.Input.TclMenuOpenDelayMilliseconds);
     }
 
     [Fact]
@@ -145,7 +150,7 @@ public sealed class StorageAndDiagnosticsTests : IDisposable
         string fixture = Path.Combine(AppContext.BaseDirectory, "fixtures", "current-import-source.json");
         PrototypeImportPreview preview = await PrototypeSettingsImporter.PreviewAsync(fixture);
         Assert.Equal("tcl-google-tv", preview.Settings.Input.ProviderId);
-        Assert.Equal(1000, preview.Settings.Input.TclMenuOpenDelayMilliseconds);
+        Assert.Equal(2000, preview.Settings.Input.TclMenuOpenDelayMilliseconds);
         Assert.Equal(8, preview.Settings.Timings.PowerOffInitialDelaySeconds);
         Assert.Equal(8, preview.Settings.Timings.PowerOffStableSeconds);
         Assert.True(preview.Settings.Displays.CalibrationRequired);

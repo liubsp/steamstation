@@ -88,6 +88,8 @@ public sealed class StationCoordinator : IDisposable
             powered = true;
             PowerResult power = await _power.TurnOnAsync(token).ConfigureAwait(false);
             if (!power.Success) throw new InvalidOperationException(power.Error ?? "TV power-on could not be verified.");
+            if (settings.Timings.InputSettleSeconds > 0)
+                await Task.Delay(TimeSpan.FromSeconds(settings.Timings.InputSettleSeconds), token).ConfigureAwait(false);
             Report(TransitionStage.SelectingInput, "Selecting the configured input.");
             InputResult input = await _input.SelectAsync(token).ConfigureAwait(false);
             if (!input.Success) throw new InvalidOperationException(input.Error ?? "Input selection failed.");

@@ -23,7 +23,7 @@ public sealed class InputProviderTests
     {
         var sender = new Sender();
         await new TclGoogleTvInputProvider(sender, hdmi, new(TimeSpan.Zero, TimeSpan.Zero, TimeSpan.Zero)).SelectAsync(default);
-        Assert.Equal("HOME", sender.Keys[0]); Assert.Equal("F3", sender.Keys[1]);
+        Assert.Equal(["HOME", "HOME", "F3"], sender.Keys.Take(3));
         Assert.Equal(rights, sender.Keys.Count(key => key == "DPAD_RIGHT")); Assert.Equal("DPAD_CENTER", sender.Keys[^1]);
     }
     private sealed class Sender : IRemoteKeySender { public List<string> Keys { get; } = []; public Task SendAsync(string key, CancellationToken token) { Keys.Add(key); return Task.CompletedTask; } }

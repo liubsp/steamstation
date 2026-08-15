@@ -19,9 +19,16 @@ public sealed class TclGoogleTvInputProvider : IInputProvider
     public ProviderCapabilities Capabilities => ProviderCapabilities.CanSendRemoteKeys | ProviderCapabilities.CanNavigateInputs;
     public async Task<InputResult> SelectAsync(CancellationToken cancellationToken)
     {
-        await Send("HOME", cancellationToken).ConfigureAwait(false);
+        // The first Home may be consumed while waking or leaving an external
+        // input. After it settles, a second idempotent Home establishes the
+        // launcher so the selector opens with its stable first-item selection.
+        await _sender.SendAsync("HOME", cancellationToken).ConfigureAwait(false);
         if (_timing.StartDelay > TimeSpan.Zero) await Task.Delay(_timing.StartDelay, _time, cancellationToken).ConfigureAwait(false);
-        await Send("F3", cancellationToken).ConfigureAwait(false);
+        await _sender.SendAsync("HOME", cancellationToken).ConfigureAwait(false);
+        if (_timing.StartDelay > TimeSpan.Zero) await Task.Delay(_timing.StartDelay, _time, cancellationToken).ConfigureAwait(false);
+        // F3 requests the input selector. The overlay delay starts only after
+        // that request completes and is the sole wait before the first Right.
+        await _sender.SendAsync("F3", cancellationToken).ConfigureAwait(false);
         if (_timing.OverlayDelay > TimeSpan.Zero) await Task.Delay(_timing.OverlayDelay, _time, cancellationToken).ConfigureAwait(false);
         int rights = 3 + (_hdmi - 1);
         for (int index = 0; index < rights; index++) await Send("DPAD_RIGHT", cancellationToken).ConfigureAwait(false);

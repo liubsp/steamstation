@@ -33,7 +33,7 @@ public sealed class CoordinatorReliabilityTests
         Assert.False((await enter).Success); Assert.True((await leave).Success); Assert.Equal(1, display.MaximumConcurrent);
     }
 
-    private static AppSettings Settings() => new() { Displays = new() { DesktopDisplayId = "desk", TargetDisplayId = "play", CalibrationRequired = false }, Timings = new() { PowerOffRetrySeconds = 1 } };
+    private static AppSettings Settings() => new() { Displays = new() { DesktopDisplayId = "desk", TargetDisplayId = "play", CalibrationRequired = false }, Timings = new() { InputSettleSeconds = 0, PowerOffRetrySeconds = 1 } };
     private sealed class Display(List<string> calls) : IDisplayController
     {
         public Task<IReadOnlyList<DisplayEndpoint>> EnumerateAsync(CancellationToken token = default) => Task.FromResult<IReadOnlyList<DisplayEndpoint>>([]);

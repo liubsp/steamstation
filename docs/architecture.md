@@ -42,4 +42,4 @@ Settings are atomically stored under `%LOCALAPPDATA%\SteamStation`. The Home Ass
 
 `scripts/Run-Development.ps1` publishes and launches the unpackaged self-contained app for iteration. `scripts/Build-Installer.ps1` produces one conventional per-user `SteamStation-Setup.exe`; it does not require MSIX, Developer Mode, or certificate trust.
 
-The TCL sequence uses one 1,000 ms input-overlay delay before the first Right key. Sign-in startup uses `--startup` and remains hidden in the tray; ordinary launches still open Settings.
+After TV readiness is verified, the transition waits two seconds before sending any navigation command. The TCL sequence sends Home twice with a 2,000 ms settling interval: the first press may wake or leave the previous external input, while the second idempotent press establishes the launcher as the navigation baseline. It then waits 2,000 ms, requests the input selector with F3, and waits another 2,000 ms before the first Right key. Sign-in startup uses `--startup` and remains hidden in the tray; ordinary launches still open Settings.
