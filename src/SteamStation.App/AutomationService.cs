@@ -11,7 +11,6 @@ namespace SteamStation.App;
 
 internal sealed class AutomationService : IDisposable
 {
-    private static readonly TimeSpan TclInputOverlayGrace = TimeSpan.FromMilliseconds(500);
     private readonly ISettingsStore _settings;
     private readonly ISecretStore _secrets;
     private readonly IDisplayController _displays;
@@ -114,7 +113,7 @@ internal sealed class AutomationService : IDisposable
         "home-assistant-source" => new HomeAssistantSourceInputProvider(transport, settings.Input.SourceEntityId!, settings.Input.SourceName!),
         "home-assistant-script" => new HomeAssistantScriptInputProvider(transport, settings.Input.ScriptService!),
         "google-tv-remote" => new GoogleTvInputProvider(new HomeAssistantRemoteSender(transport, settings.Input.RemoteEntityId!), (settings.Input.RemoteCommand ?? string.Empty).Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)),
-        "tcl-google-tv" => new TclGoogleTvInputProvider(new HomeAssistantRemoteSender(transport, settings.Input.RemoteEntityId!), settings.Input.TclHdmiNumber, new(TimeSpan.FromMilliseconds(settings.Input.TclMenuStartDelayMilliseconds), TimeSpan.FromMilliseconds(settings.Input.TclMenuOpenDelayMilliseconds) + TclInputOverlayGrace, TimeSpan.FromSeconds(settings.Input.TclMenuKeyDelaySeconds))),
+        "tcl-google-tv" => new TclGoogleTvInputProvider(new HomeAssistantRemoteSender(transport, settings.Input.RemoteEntityId!), settings.Input.TclHdmiNumber, new(TimeSpan.FromMilliseconds(settings.Input.TclMenuStartDelayMilliseconds), TimeSpan.FromMilliseconds(settings.Input.TclMenuOpenDelayMilliseconds), TimeSpan.FromSeconds(settings.Input.TclMenuKeyDelaySeconds))),
         _ => throw new InvalidOperationException("The selected input provider is not installed."),
     };
 

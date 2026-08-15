@@ -7,6 +7,6 @@
   "migrationDefaults": {
     "TvPowerOffInitialDelaySeconds": 8,
     "TvPowerOffStableSeconds": 8,
-    "TvTclMenuOpenDelayMilliseconds": 1200
+    "TvTclMenuOpenDelayMilliseconds": 1000
   }
 }

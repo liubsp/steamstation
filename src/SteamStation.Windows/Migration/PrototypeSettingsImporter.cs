@@ -59,7 +59,7 @@ public sealed class PrototypeSettingsImporter
                 ScriptService = GetString(root, "TvInputScriptService"),
                 TclHdmiNumber = GetInt(root, "TvTclHdmiNumber", 1),
                 TclMenuStartDelayMilliseconds = GetInt(root, "TvTclMenuStartDelayMilliseconds", 900),
-                TclMenuOpenDelayMilliseconds = GetInt(root, "TvTclMenuOpenDelayMilliseconds", 1200),
+                TclMenuOpenDelayMilliseconds = 1000,
                 TclMenuKeyDelaySeconds = GetDouble(root, "TvTclMenuKeyDelaySeconds", 0.18),
             },
             Timings = new TimingSettings

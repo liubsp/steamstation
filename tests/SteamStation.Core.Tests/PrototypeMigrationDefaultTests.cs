@@ -22,7 +22,7 @@ public sealed class PrototypeMigrationDefaultTests
 
         Assert.Equal(8, defaults.GetProperty("TvPowerOffInitialDelaySeconds").GetInt32());
         Assert.Equal(8, defaults.GetProperty("TvPowerOffStableSeconds").GetInt32());
-        Assert.Equal(1200, defaults.GetProperty("TvTclMenuOpenDelayMilliseconds").GetInt32());
+        Assert.Equal(1000, defaults.GetProperty("TvTclMenuOpenDelayMilliseconds").GetInt32());
     }
 
     private static JsonDocument Load(string name)

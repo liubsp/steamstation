@@ -5,7 +5,7 @@ namespace SteamStation.Core.Configuration;
 
 public sealed record AppSettings
 {
-    public const int CurrentSchemaVersion = 1;
+    public const int CurrentSchemaVersion = 2;
     public int SchemaVersion { get; init; } = CurrentSchemaVersion;
     public GeneralSettings General { get; init; } = new();
     public DisplaySettings Displays { get; init; } = new();
@@ -62,7 +62,7 @@ public sealed record InputSettings
     public string? ScriptService { get; init; }
     public int TclHdmiNumber { get; init; } = 1;
     public int TclMenuStartDelayMilliseconds { get; init; } = 900;
-    public int TclMenuOpenDelayMilliseconds { get; init; } = 1200;
+    public int TclMenuOpenDelayMilliseconds { get; init; } = 1000;
     public double TclMenuKeyDelaySeconds { get; init; } = 0.18;
     [JsonExtensionData] public Dictionary<string, JsonElement> ExtensionData { get; init; } = new(StringComparer.Ordinal);
 }
