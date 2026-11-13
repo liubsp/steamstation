@@ -16,6 +16,7 @@ public interface ISteamWindowObservationSource
 public sealed class SteamWindowMonitor : IAutomationTriggerProvider
 {
     private readonly SteamMonitorStatus _status; private readonly TimeSpan _enterDelay; private readonly TimeSpan _exitDelay; private readonly TimeSpan _reconcileInterval; private readonly SteamDebouncer _debouncer; private readonly ISteamWindowObservationSource _source;
+    private static readonly TimeSpan CaptureInterval = TimeSpan.FromMilliseconds(250);
     public SteamWindowMonitor(SteamMonitorStatus status, TimeSpan enterDelay, TimeSpan exitDelay, TimeSpan? reconcileInterval = null, ISteamWindowObservationSource? source = null)
     { _status = status; _enterDelay = enterDelay; _exitDelay = exitDelay; _debouncer = new(enterDelay, exitDelay); _reconcileInterval = reconcileInterval ?? TimeSpan.FromSeconds(5); _source = source ?? new NativeSteamWindowObservationSource(); }
 
@@ -23,50 +24,85 @@ public sealed class SteamWindowMonitor : IAutomationTriggerProvider
     {
         var signals = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
         using IDisposable subscription = _source.Subscribe(() => signals.Writer.TryWrite(true));
-        using var timerCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        Task timerTask = PumpTimerAsync(signals.Writer, timerCancellation.Token);
-        signals.Writer.TryWrite(true);
+        bool pending = true;
+        bool? candidate = null;
+        DateTimeOffset? debounceAt = null;
+        DateTimeOffset reconcileAt = DateTimeOffset.UtcNow;
+        long? lastCapture = null;
         try
         {
-            await foreach (bool signal in signals.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
+            while (true)
             {
+                cancellationToken.ThrowIfCancellationRequested();
+                DateTimeOffset now = DateTimeOffset.UtcNow;
+                DateTimeOffset due = debounceAt is { } deadline && deadline < reconcileAt ? deadline : reconcileAt;
+                TimeSpan wait = pending ? TimeSpan.Zero : due - now;
+                if (lastCapture is { } timestamp)
+                {
+                    TimeSpan cadenceWait = CaptureInterval - Stopwatch.GetElapsedTime(timestamp);
+                    if (cadenceWait > wait) wait = cadenceWait;
+                }
+                if (wait > TimeSpan.Zero)
+                {
+                    if (pending)
+                    {
+                        await Task.Delay(wait, cancellationToken).ConfigureAwait(false);
+                        continue;
+                    }
+                    using var waiting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                    waiting.CancelAfter(wait);
+                    try
+                    {
+                        if (await signals.Reader.WaitToReadAsync(waiting.Token).ConfigureAwait(false))
+                        {
+                            signals.Reader.TryRead(out _);
+                            pending = true;
+                        }
+                    }
+                    catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { }
+                    continue;
+                }
+                signals.Reader.TryRead(out _);
+                pending = false;
+                lastCapture = Stopwatch.GetTimestamp();
                 IReadOnlyList<SteamWindowSnapshot> windows = _source.Capture();
                 SteamWindowSnapshot? match = windows.FirstOrDefault(SteamWindowClassifier.IsBigPicture);
                 bool raw = match is not null;
                 string evidence = match is null ? $"No match among {windows.Count} visible windows" : $"{match.ProcessName}/{match.ClassName}/{match.Title}";
-                bool? changed = _debouncer.Observe(raw, DateTimeOffset.UtcNow);
+                now = DateTimeOffset.UtcNow;
+                bool? changed = _debouncer.Observe(raw, now);
+                reconcileAt = now + _reconcileInterval;
+                if (raw == _debouncer.Stable) { candidate = null; debounceAt = null; }
+                else if (candidate != raw)
+                {
+                    candidate = raw;
+                    debounceAt = now + (raw ? _enterDelay : _exitDelay);
+                }
                 _status.Update(raw, _debouncer.Stable, evidence);
-                if (changed is null && raw != _debouncer.Stable) _ = SignalAfterAsync(signals.Writer, raw ? _enterDelay : _exitDelay, cancellationToken);
                 if (changed is not null) yield return new(changed.Value ? TriggerStableState.Active : TriggerStableState.Inactive, DateTimeOffset.UtcNow, evidence);
             }
         }
         finally
         {
-            timerCancellation.Cancel();
-            try { await timerTask.ConfigureAwait(false); } catch (OperationCanceledException) { }
+            signals.Writer.TryComplete();
         }
-    }
-
-    private static async Task SignalAfterAsync(ChannelWriter<bool> writer, TimeSpan delay, CancellationToken cancellationToken)
-    {
-        try { await Task.Delay(delay, cancellationToken).ConfigureAwait(false); writer.TryWrite(true); }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
-    }
-
-    private async Task PumpTimerAsync(ChannelWriter<bool> writer, CancellationToken cancellationToken)
-    {
-        using var timer = new PeriodicTimer(_reconcileInterval);
-        while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false)) writer.TryWrite(true);
     }
 }
 
 public sealed class NativeSteamWindowObservationSource : ISteamWindowObservationSource
 {
     private const uint EventObjectCreate = 0x8000; private const uint EventObjectNameChange = 0x800C;
+    private readonly Func<Action, IDisposable> _register;
+    public NativeSteamWindowObservationSource() : this(Register) { }
+    internal NativeSteamWindowObservationSource(Func<Action, IDisposable> register) => _register = register;
     public IReadOnlyList<SteamWindowSnapshot> Capture() => SteamWindowEnumerator.Capture();
-    public IDisposable Subscribe(Action changed)
+    public IDisposable Subscribe(Action changed) => new ThreadBoundRegistration(() => _register(changed));
+    private static IDisposable Register(Action changed)
     {
-        WinEventDelegate callback = (_, _, _, _, _, _, _) => changed();
+        WinEventDelegate callback = (_, eventType, window, objectId, childId, _, _) =>
+        {
+            if (SteamWindowObservationPolicy.ShouldSignal(eventType, window, objectId, childId, value => GetAncestor(value, 2))) changed();
+        };
         uint[] eventTypes = [EventObjectCreate, 0x8001, 0x8002, 0x8003, EventObjectNameChange];
         IntPtr[] hooks = eventTypes.Select(eventType => SetWinEventHook(eventType, eventType, IntPtr.Zero, callback, 0, 0, 0)).ToArray();
         if (hooks.Any(hook => hook == IntPtr.Zero)) { foreach (IntPtr hook in hooks) if (hook != IntPtr.Zero) UnhookWinEvent(hook); throw new Win32Exception(Marshal.GetLastWin32Error()); }
@@ -76,35 +112,113 @@ public sealed class NativeSteamWindowObservationSource : ISteamWindowObservation
     {
         private IntPtr[] _hooks;
         private readonly WinEventDelegate _callback;
-        private GCHandle _callbackHandle;
-        public Registration(IntPtr[] hooks, WinEventDelegate callback) { _hooks = hooks; _callback = callback; _callbackHandle = GCHandle.Alloc(callback, GCHandleType.Normal); }
-        public void Dispose() { foreach (IntPtr hook in _hooks) if (hook != IntPtr.Zero) UnhookWinEvent(hook); _hooks = []; if (_callbackHandle.IsAllocated) _callbackHandle.Free(); GC.KeepAlive(_callback); }
+        public Registration(IntPtr[] hooks, WinEventDelegate callback) { _hooks = hooks; _callback = callback; }
+        public void Dispose()
+        {
+            bool removed = true;
+            foreach (IntPtr hook in _hooks) if (hook != IntPtr.Zero) removed &= UnhookWinEvent(hook);
+            _hooks = [];
+            GC.KeepAlive(_callback);
+            if (!removed) throw new InvalidOperationException("Could not remove a Steam window event hook on its owning thread.");
+        }
+    }
+
+    // Out-of-context hooks require a message loop and must be removed by their installing thread.
+    private sealed class ThreadBoundRegistration : IDisposable
+    {
+        private readonly Thread _thread;
+        private readonly TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private uint _threadId;
+        private int _disposed;
+        private Exception? _failure;
+
+        public ThreadBoundRegistration(Func<IDisposable> register)
+        {
+            _thread = new Thread(() => Run(register)) { IsBackground = true, Name = "Steam window events" };
+            _thread.Start();
+            try { _ready.Task.GetAwaiter().GetResult(); }
+            catch { _thread.Join(); throw; }
+        }
+
+        private void Run(Func<IDisposable> register)
+        {
+            IDisposable? registration = null;
+            try
+            {
+                _threadId = GetCurrentThreadId();
+                PeekMessage(out _, IntPtr.Zero, 0, 0, 0);
+                registration = register();
+                _ready.SetResult();
+                int result;
+                while ((result = GetMessage(out _, IntPtr.Zero, 0, 0)) > 0) { }
+                if (result < 0) throw new Win32Exception(Marshal.GetLastWin32Error());
+            }
+            catch (Exception exception)
+            {
+                _failure = exception;
+                _ready.TrySetException(exception);
+            }
+            finally
+            {
+                try { registration?.Dispose(); }
+                catch (Exception exception) { _failure = exception; }
+                // Keep the managed callback rooted until unhooking and message pumping have ended.
+                // Windows also removes any remaining hooks when this thread exits.
+                GC.KeepAlive(registration);
+            }
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+            if (_thread.IsAlive && !PostThreadMessage(_threadId, 0x0012, UIntPtr.Zero, IntPtr.Zero) && _thread.IsAlive)
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+            if (Environment.CurrentManagedThreadId == _thread.ManagedThreadId) return;
+            _thread.Join();
+            if (_failure is not null) throw new InvalidOperationException("Steam window event subscription failed.", _failure);
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeMessage
+    {
+        public IntPtr Window; public uint Message; public UIntPtr WParam; public IntPtr LParam;
+        public uint Time; public int X; public int Y; public uint Private;
     }
     private delegate void WinEventDelegate(IntPtr hook, uint eventType, IntPtr window, int objectId, int childId, uint threadId, uint eventTime);
     [DllImport("user32.dll", SetLastError = true)] private static extern IntPtr SetWinEventHook(uint eventMin, uint eventMax, IntPtr module, WinEventDelegate callback, uint processId, uint threadId, uint flags);
     [DllImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] private static extern bool UnhookWinEvent(IntPtr hook);
+    [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr window, uint flags);
+    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll", SetLastError = true)][return: MarshalAs(UnmanagedType.Bool)] private static extern bool PostThreadMessage(uint threadId, uint message, UIntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] private static extern bool PeekMessage(out NativeMessage message, IntPtr window, uint min, uint max, uint remove);
+    [DllImport("user32.dll", SetLastError = true)] private static extern int GetMessage(out NativeMessage message, IntPtr window, uint min, uint max);
 }
 internal static class SteamWindowEnumerator
 {
     public static IReadOnlyList<SteamWindowSnapshot> Capture()
     {
-        Dictionary<uint, uint> parents = CaptureParents();
-        var result = new List<SteamWindowSnapshot>();
+        var candidates = new List<SteamWindowCandidate>();
         EnumWindows((window, _) =>
         {
             if (!IsWindowVisible(window)) return true;
             if (GetWindowThreadProcessId(window, out uint processId) == 0) return true;
-            string processName;
-            try { processName = Process.GetProcessById((int)processId).ProcessName; } catch (ArgumentException) { return true; }
-            string title = ReadText(window, GetWindowText);
-            if (!processName.Equals("steam", StringComparison.OrdinalIgnoreCase) && !processName.Equals("steamwebhelper", StringComparison.OrdinalIgnoreCase) && !title.Contains("Big Picture", StringComparison.OrdinalIgnoreCase)) return true;
-            var ancestors = new List<string>(); uint current = processId;
-            for (int depth = 0; depth < 4 && parents.TryGetValue(current, out uint parent) && parent != 0; depth++, current = parent)
-                try { ancestors.Add(Process.GetProcessById((int)parent).ProcessName); } catch (ArgumentException) { break; }
-            result.Add(new(processName, ancestors, ReadText(window, GetClassName), title, true));
+            candidates.Add(new(processId, ReadText(window, GetClassName), ReadText(window, GetWindowText)));
             return true;
         }, IntPtr.Zero);
-        return result;
+        return SteamWindowObservationPolicy.Capture(candidates, CaptureParents, ReadProcessName);
+    }
+
+    private static string? ReadProcessName(uint processId)
+    {
+        try
+        {
+            using Process process = Process.GetProcessById((int)processId);
+            return process.ProcessName;
+        }
+        catch (ArgumentException) { return null; }
+        catch (InvalidOperationException) { return null; }
+        catch (Win32Exception) { return null; }
     }
 
     private static Dictionary<uint, uint> CaptureParents()

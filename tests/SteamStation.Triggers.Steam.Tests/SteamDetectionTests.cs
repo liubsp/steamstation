@@ -22,6 +22,48 @@ public sealed class SteamDetectionTests
         Assert.True(SteamWindowClassifier.IsBigPicture(new("child", ["steam"], "SDL_app", "Big Picture", true)));
     }
 
+    [Theory]
+    [InlineData("steam", "SDL_app", "Steam Big Picture", true)]
+    [InlineData("steamwebhelper", "Chrome_WidgetWin_0", "Steam Big Picture", true)]
+    [InlineData("other", "SDL_app", "Store", false)]
+    [InlineData("other", "OtherClass", "Steam Big Picture", false)]
+    public void CaptureSkipsAncestryForOwnedOrImplausibleWindows(string process, string windowClass, string title, bool expected)
+    {
+        IReadOnlyList<SteamWindowSnapshot> windows = SteamWindowObservationPolicy.Capture(
+            [new(1, windowClass, title)],
+            () => throw new InvalidOperationException("No parent snapshot should be needed."),
+            _ => process);
+        Assert.Equal(expected, windows.Any(SteamWindowClassifier.IsBigPicture));
+    }
+
+    [Fact]
+    public void CaptureWithoutWindowsNeedsNoProcessSnapshot()
+    {
+        Assert.Empty(SteamWindowObservationPolicy.Capture([], () => throw new InvalidOperationException("No windows to classify."), _ => null));
+    }
+
+    [Fact]
+    public void CaptureLazilySharesAncestryAndPreservesDescendantClassification()
+    {
+        int snapshots = 0;
+        IReadOnlyList<SteamWindowSnapshot> windows = SteamWindowObservationPolicy.Capture(
+            [new(1, "SDL_app", "Steam Big Picture"), new(2, "SDL_app", "Steam Big Picture")],
+            () => { snapshots++; return new Dictionary<uint, uint> { [1] = 3, [2] = 3, [3] = 4 }; },
+            id => id switch { 1 or 2 => "child", 3 => "launcher", 4 => "steam", _ => null });
+        Assert.Equal(1, snapshots);
+        Assert.Equal(2, windows.Count(SteamWindowClassifier.IsBigPicture));
+    }
+
+    [Fact]
+    public void CaptureToleratesProcessesExitingDuringObservation()
+    {
+        IReadOnlyList<SteamWindowSnapshot> windows = SteamWindowObservationPolicy.Capture(
+            [new(1, "SDL_app", "Steam Big Picture"), new(2, "SDL_app", "Steam Big Picture"), new(3, "SDL_app", "Steam Big Picture")],
+            () => new Dictionary<uint, uint> { [2] = 4, [3] = 5, [5] = 4 },
+            id => id switch { 2 or 3 => "child", 5 => "steam", _ => null });
+        Assert.Single(windows, SteamWindowClassifier.IsBigPicture);
+    }
+
     [Fact]
     public void DebounceIgnoresRapidCloseAndReopen()
     {
