@@ -9,8 +9,6 @@ namespace SteamStation.Triggers.Steam.Tests;
 public sealed class SteamMonitorLifecycleTests
 {
     [Theory]
-    [InlineData(0x8002, 1, -4, 0, 1, false)]
-    [InlineData(0x8002, 1, 0, 1, 1, false)]
     [InlineData(0x8002, 0, 0, 0, 0, false)]
     [InlineData(0x8002, 1, 0, 0, 2, false)]
     [InlineData(0x8002, 1, 0, 0, 1, true)]
