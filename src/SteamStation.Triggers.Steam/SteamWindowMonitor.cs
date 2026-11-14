@@ -68,7 +68,7 @@ public sealed class SteamWindowMonitor : IAutomationTriggerProvider
                 IReadOnlyList<SteamWindowSnapshot> windows = _source.Capture();
                 SteamWindowSnapshot? match = windows.FirstOrDefault(SteamWindowClassifier.IsBigPicture);
                 bool raw = match is not null;
-                string evidence = match is null ? $"No match among {windows.Count} visible windows" : $"{match.ProcessName}/{match.ClassName}/{match.Title}";
+                string evidence = match is null ? $"No Big Picture match among {windows.Count} candidate windows" : $"{match.ProcessName}/{match.ClassName}/{match.Title}";
                 now = DateTimeOffset.UtcNow;
                 bool? changed = _debouncer.Observe(raw, now);
                 reconcileAt = now + _reconcileInterval;

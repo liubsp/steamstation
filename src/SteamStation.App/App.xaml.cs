@@ -107,10 +107,18 @@ public partial class App : Application, IDisposable
         string arguments = args.Data is global::Windows.ApplicationModel.Activation.ILaunchActivatedEventArgs launch ? launch.Arguments : string.Empty;
         if (_dispatcher?.TryEnqueue(async () =>
         {
+            bool startMinimizedToTray = true;
             try
             {
-                AppSettings settings = await _services.GetRequiredService<ISettingsStore>().LoadAsync();
-                ActivationRequest request = ActivationCommandRouter.Route(arguments, settings.General.StartMinimizedToTray);
+                startMinimizedToTray = (await _services.GetRequiredService<ISettingsStore>().LoadAsync()).General.StartMinimizedToTray;
+            }
+            catch (Exception exception)
+            {
+                _services.GetRequiredService<IAppLogger>().LogError("ActivationSettingsLoadFailed", exception);
+            }
+            try
+            {
+                ActivationRequest request = ActivationCommandRouter.Route(arguments, startMinimizedToTray);
                 if (!request.StartInTray) Dispatch(request.Command);
             }
             catch (Exception exception)
