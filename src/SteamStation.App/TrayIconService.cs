@@ -25,10 +25,6 @@ internal sealed class TrayIconService : IDisposable
     private const uint ImageIcon = 1;
     private const uint LrLoadFromFile = 0x10;
     private const uint LrDefaultSize = 0x40;
-    private static readonly IntPtr IdiError = new(32513);
-    private static readonly IntPtr IdiQuestion = new(32514);
-    private static readonly IntPtr IdiWarning = new(32515);
-    private static readonly IntPtr IdiInformation = new(32516);
 
     private readonly IntPtr _window;
     private readonly Action<ApplicationCommand> _dispatch;
@@ -36,7 +32,10 @@ internal sealed class TrayIconService : IDisposable
     private readonly WindowProc _windowProc;
     private readonly uint _taskbarCreated;
     private IntPtr _previousWindowProc;
-    private IntPtr _icon;
+    private IntPtr _desktopIcon;
+    private IntPtr _targetIcon;
+    private IntPtr _transitionIcon;
+    private IntPtr _errorIcon;
     private bool _started;
     private ApplicationVisualState _state = ApplicationVisualState.Desktop;
     private string _lastResult = "Ready";
@@ -58,12 +57,37 @@ internal sealed class TrayIconService : IDisposable
         if (_previousWindowProc == IntPtr.Zero && Marshal.GetLastWin32Error() != 0)
             throw new Win32Exception(Marshal.GetLastWin32Error());
 
-        string iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico");
-        _icon = LoadImage(IntPtr.Zero, iconPath, ImageIcon, 0, 0, LrLoadFromFile | LrDefaultSize);
-        if (_icon == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error());
+        try
+        {
+            _desktopIcon = LoadIconFile("AppIcon.ico");
+            _targetIcon = LoadIconFile("AppIcon-Play.ico");
+            _transitionIcon = LoadIconFile("AppIcon-Switching.ico");
+            _errorIcon = LoadIconFile("AppIcon-Error.ico");
+        }
+        catch
+        {
+            DestroyIcons();
+            throw;
+        }
+
         AddOrUpdate(NimAdd);
         _started = true;
         _logger.Info("TrayIconStarted");
+    }
+
+    private static IntPtr LoadIconFile(string name)
+    {
+        string iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", name);
+        IntPtr icon = LoadImage(IntPtr.Zero, iconPath, ImageIcon, 0, 0, LrLoadFromFile | LrDefaultSize);
+        if (icon == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error());
+        return icon;
+    }
+
+    private void DestroyIcons()
+    {
+        foreach (IntPtr icon in new[] { _desktopIcon, _targetIcon, _transitionIcon, _errorIcon })
+            if (icon != IntPtr.Zero) DestroyIcon(icon);
+        _desktopIcon = _targetIcon = _transitionIcon = _errorIcon = IntPtr.Zero;
     }
 
     public void Update(ApplicationVisualState state, string lastResult)
@@ -95,11 +119,10 @@ internal sealed class TrayIconService : IDisposable
 
     private IntPtr ResolveIcon() => _state switch
     {
-        ApplicationVisualState.TargetActive => LoadIcon(IntPtr.Zero, IdiInformation),
-        ApplicationVisualState.Transition => LoadIcon(IntPtr.Zero, IdiQuestion),
-
-        ApplicationVisualState.Error => LoadIcon(IntPtr.Zero, IdiError),
-        _ => _icon,
+        ApplicationVisualState.TargetActive => _targetIcon,
+        ApplicationVisualState.Transition => _transitionIcon,
+        ApplicationVisualState.Error => _errorIcon,
+        _ => _desktopIcon,
     };
     private IntPtr WndProc(IntPtr window, uint message, IntPtr wParam, IntPtr lParam)
     {
@@ -168,7 +191,7 @@ internal sealed class TrayIconService : IDisposable
         var data = CreateData();
         ShellNotifyIcon(NimDelete, ref data);
         SetWindowLongPtr(_window, GwlWndProc, _previousWindowProc);
-        if (_icon != IntPtr.Zero) DestroyIcon(_icon);
+        DestroyIcons();
         _started = false;
         _logger.Info("TrayIconStopped");
     }
@@ -202,7 +225,6 @@ internal sealed class TrayIconService : IDisposable
     [DllImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] private static extern bool DestroyMenu(IntPtr menu);
     [DllImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] private static extern bool GetCursorPos(out Point point);
     [DllImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] private static extern bool SetForegroundWindow(IntPtr window);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr LoadIcon(IntPtr instance, IntPtr iconName);
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern IntPtr LoadImage(IntPtr instance, string name, uint type, int width, int height, uint load);
     [DllImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] private static extern bool DestroyIcon(IntPtr icon);
 }
