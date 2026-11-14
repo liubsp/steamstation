@@ -10,12 +10,15 @@ SteamStation makes a Windows gaming PC behave like a console when Steam Big Pict
 - Desktop mode shows every connected screen except the Play screen, then verifies Play-screen power-off.
 - The tray and General page expose the same quick actions: Enter Play mode, and Enter Desktop mode. With monitoring on, opening or closing Big Picture lets detection perform the transition. With monitoring off, the same action performs the transition explicitly.
 - The tray icon represents operating state, not whether automatic monitoring is enabled.
+- Sign-in launches use the persisted "Start minimized to tray" preference, checked by default. Manual launches open settings. Explicit `--tray` and action commands keep their behavior, regardless of this preference.
 
 ## Settings experience
 
 The compact settings window opens at 1000 x 900 and uses General, Displays, and Play screen control in that order.
 
 General contains the automatic-monitoring checkbox, sign-in startup, notifications, portable settings snapshots, and redacted diagnostics export. Displays requires an explicit Play-screen selection and never auto-selects one. A disconnected saved screen remains visible as unavailable. Current display settings and supported choices are discovered automatically; optional Resolution, Refresh rate, and HDR selectors default to the detected current values and can each be set to Not pinned. Unsupported or unavailable choices are disabled. Desktop screens require no selector.
+
+"Start minimized to tray" sits beside "Start when I sign in" and saves automatically. It affects sign-in window visibility only, without changing whether Windows starts SteamStation. Settings schema 6 adds the preference while preserving the existing setup.
 
 Play screen control clearly separates generic Home Assistant connection settings from a selectable control method. The only current method, Google TV (TCL), uses one discovered `remote.*` entity for power, readiness, and HDMI navigation, followed by the HDMI number and a focused test button. Future verified methods can expose different options below the selector.
 

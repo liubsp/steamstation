@@ -5,7 +5,7 @@ namespace SteamStation.Core.Configuration;
 
 public sealed record AppSettings
 {
-    public const int CurrentSchemaVersion = 5;
+    public const int CurrentSchemaVersion = 6;
     public int SchemaVersion { get; init; } = CurrentSchemaVersion;
     public GeneralSettings General { get; init; } = new();
     public DisplaySettings Displays { get; init; } = new();
@@ -20,6 +20,7 @@ public sealed record GeneralSettings
 {
     public bool MonitorSteamAutomatically { get; init; }
     public bool StartAutomaticallyWhenSignedIn { get; init; }
+    public bool StartMinimizedToTray { get; init; } = true;
     public bool ShowNotifications { get; init; } = true;
     public bool SetupCompleted { get; init; }
 }

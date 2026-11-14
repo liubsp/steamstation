@@ -2,7 +2,7 @@ namespace SteamStation.Core;
 
 public sealed class ActivationCommandRouter
 {
-    public static ActivationRequest Route(string? arguments)
+    public static ActivationRequest Route(string? arguments, bool startMinimizedToTray = true)
     {
         string[] values = (arguments ?? string.Empty)
             .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -18,7 +18,8 @@ public sealed class ActivationCommandRouter
             return new(ApplicationCommand.ToggleAutomaticMonitoring);
         if (values.Contains("--diagnostics", StringComparer.OrdinalIgnoreCase))
             return new(ApplicationCommand.OpenDiagnostics);
-        if (values.Contains("--tray", StringComparer.OrdinalIgnoreCase) || values.Contains("--startup", StringComparer.OrdinalIgnoreCase))
+        if (values.Contains("--tray", StringComparer.OrdinalIgnoreCase) ||
+            startMinimizedToTray && values.Contains("--startup", StringComparer.OrdinalIgnoreCase))
             return new(ApplicationCommand.OpenSettings, StartInTray: true);
 
         return new(ApplicationCommand.OpenSettings);

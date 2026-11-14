@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using SteamStation.Core.Configuration;
 using SteamStation.Core.Diagnostics;
 using SteamStation.Windows.Diagnostics;
@@ -36,6 +37,45 @@ public sealed class StorageAndDiagnosticsTests : IDisposable
         Assert.Equal(AppSettings.CurrentSchemaVersion, settings.SchemaVersion);
         Assert.NotNull(store.LastRecoveryMessage);
         Assert.Single(Directory.GetFiles(_root, "settings.json.corrupt-*"));
+    }
+
+    [Fact]
+    public async Task VersionFiveSetupMigratesWithoutLosingConfiguration()
+    {
+        const string configured = """
+            {
+              "schemaVersion": 5,
+              "general": { "monitorSteamAutomatically": true, "startAutomaticallyWhenSignedIn": true, "showNotifications": false, "setupCompleted": true },
+              "displays": { "desktopDisplayId": "desktop-screen", "targetDisplayId": "play-screen", "importedDesktopTopologyHint": "desktop-layout", "importedTargetTopologyHint": "play-layout", "calibrationRequired": false, "pinsInitialized": true, "pinnedWidth": 3840, "pinnedHeight": 2160, "pinnedRefreshRate": 120, "pinnedHdr": true },
+              "control": { "providerId": "home-assistant", "baseUrl": "https://example.invalid", "allowUntrustedCertificate": true, "connectionVerified": true, "powerVerified": true, "powerEntityId": "remote.play_screen", "stateEntityId": "media_player.play_screen", "futureControl": { "enabled": true } },
+              "input": { "providerId": "tcl-google-tv", "sourceEntityId": "media_player.play_screen", "sourceName": "HDMI 2", "remoteEntityId": "remote.play_screen", "remoteEntityName": "Play screen", "selectionVerified": true, "remoteCommand": "HDMI2", "scriptService": "script.play_input", "tclHdmiNumber": 2, "tclMenuStartDelayMilliseconds": 2300, "tclMenuOpenDelayMilliseconds": 2400, "tclMenuKeyDelaySeconds": 0.25, "futureInput": [1, 2] },
+              "timings": { "powerCommandDelaySeconds": 4, "readyTimeoutSeconds": 40, "readyConfirmations": 3, "hdmiNegotiationSeconds": 7, "targetSettleSeconds": 3, "inputSettleSeconds": 4, "desktopRestoreSeconds": 5, "powerOffInitialDelaySeconds": 9, "powerOffTimeoutSeconds": 40, "powerOffRetrySeconds": 6, "powerOffStableSeconds": 9, "steamStartupTimeoutSeconds": 50, "steamMonitorPollMilliseconds": 1500, "steamExitConfirmations": 4 },
+              "unknownImportedProperties": { "customOption": { "value": 42 } },
+              "futureSection": { "enabled": false }
+            }
+            """;
+        var paths = new LocalAppDataPaths(_root);
+        Directory.CreateDirectory(_root);
+        await File.WriteAllTextAsync(paths.SettingsFile, configured);
+        var store = new AtomicJsonSettingsStore(paths);
+
+        AppSettings settings = await store.LoadAsync();
+
+        Assert.Null(store.LastRecoveryMessage);
+        JsonNode expected = JsonNode.Parse(configured)!;
+        expected["schemaVersion"] = 6;
+        expected["general"]!["startMinimizedToTray"] = true;
+        JsonNode actual = JsonNode.Parse(await File.ReadAllTextAsync(paths.SettingsFile))!;
+        Assert.True(JsonNode.DeepEquals(expected, actual), "Migration must add only the tray preference and advance the schema.");
+        await store.SaveAsync(settings);
+        Assert.True(JsonNode.DeepEquals(expected, JsonNode.Parse(await File.ReadAllTextAsync(paths.SettingsFile))));
+
+        settings = settings with { General = settings.General with { StartMinimizedToTray = false } };
+        await store.SaveAsync(settings);
+        AppSettings reloaded = await new AtomicJsonSettingsStore(paths).LoadAsync();
+        Assert.False(reloaded.General.StartMinimizedToTray);
+        expected["general"]!["startMinimizedToTray"] = false;
+        Assert.True(JsonNode.DeepEquals(expected, JsonNode.Parse(await File.ReadAllTextAsync(paths.SettingsFile))));
     }
 
     [Fact]

@@ -132,6 +132,7 @@ public sealed partial class MainPage : Page, IDisposable
         var steamState = InfoText($"Current Steam detection: {(_steamStatus.Snapshot.Stable ? "Big Picture active" : "inactive")}.");
         var notifications = new CheckBox { Content = "Show transition and error notifications", IsChecked = _settings.General.ShowNotifications };
         var startup = new CheckBox { Content = "Start when I sign in", IsChecked = false };
+        var startMinimized = new CheckBox { Content = "Start minimized to tray", IsChecked = _settings.General.StartMinimizedToTray };
         _ = LoadStartupStateAsync(startup);
         bool updating = false;
         async Task PersistGeneralAsync(bool startupChanged = false)
@@ -143,7 +144,7 @@ public sealed partial class MainPage : Page, IDisposable
                 SetStatus("Finish Displays and Play screen control before enabling automatic switching.", false);
                 return;
             }
-            _settings = _settings with { General = _settings.General with { MonitorSteamAutomatically = monitor.IsChecked == true, ShowNotifications = notifications.IsChecked == true, StartAutomaticallyWhenSignedIn = startup.IsChecked == true } };
+            _settings = _settings with { General = _settings.General with { MonitorSteamAutomatically = monitor.IsChecked == true, ShowNotifications = notifications.IsChecked == true, StartAutomaticallyWhenSignedIn = startup.IsChecked == true, StartMinimizedToTray = startMinimized.IsChecked == true } };
             if (!await SaveSettingsAsync("Saved automatically.")) return;
             await ((App)Application.Current).SetSteamMonitoringAsync(monitor.IsChecked == true);
             if (startupChanged && !await SetStartupStateAsync(startup.IsChecked == true)) SetStatus("Settings were saved, but Windows did not accept the startup change.", false);
@@ -164,8 +165,9 @@ public sealed partial class MainPage : Page, IDisposable
         monitor.Checked += async (_, _) => await PersistGeneralAsync(); monitor.Unchecked += async (_, _) => await PersistGeneralAsync();
         notifications.Checked += async (_, _) => await PersistGeneralAsync(); notifications.Unchecked += async (_, _) => await PersistGeneralAsync();
         startup.Checked += async (_, _) => await PersistGeneralAsync(startupChanged: true); startup.Unchecked += async (_, _) => await PersistGeneralAsync(startupChanged: true);
+        startMinimized.Checked += async (_, _) => await PersistGeneralAsync(); startMinimized.Unchecked += async (_, _) => await PersistGeneralAsync();
         FormPanel.Children.Add(Row(monitor, HelpButton("Automatic Steam monitoring", "When enabled, SteamStation watches visible Steam windows. A stable Big Picture window enters play mode; leaving Big Picture restores the desktop.")));
-        FormPanel.Children.Add(steamState); FormPanel.Children.Add(notifications); FormPanel.Children.Add(Row(startup, startupSettings));
+        FormPanel.Children.Add(steamState); FormPanel.Children.Add(notifications); FormPanel.Children.Add(Row(startup, startMinimized, startupSettings));
         FormPanel.Children.Add(InfoText("Quick actions"));
         FormPanel.Children.Add(Row(startPlay, returnDesktop));
         FormPanel.Children.Add(InfoText("Play mode opens Steam Big Picture and switches to the Play screen. Desktop mode closes Big Picture and restores every other screen."));

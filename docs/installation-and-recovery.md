@@ -4,6 +4,8 @@ Run `SteamStation-Setup.exe` and follow the per-user wizard. The default locatio
 
 The wizard creates a Start-menu shortcut and an Installed apps entry. A desktop shortcut and Start with Windows are optional. Startup can also be changed on General.
 
+General has a separate, default-checked "Start minimized to tray" option beside "Start when I sign in". It saves automatically and controls only sign-in launches. Uncheck it to open settings at sign-in. Manual launches still open settings, and `--tray` always stays in the tray. Explicit action commands keep their behavior. Upgrading preserves existing settings and enables this preference by default.
+
 In SteamStation, configure General, explicitly select the Play screen under Displays, then configure Home Assistant power and TCL input under Play screen control. Required inputs are marked. Enable `Monitor Steam Big Picture automatically` from General or the identically named checked tray item.
 
 Return to desktop remains available in the tray. It activates every connected screen except the saved Play screen before TV shutdown is attempted. If native recovery is needed while SteamStation is unavailable, press Win+P and select a usable Windows layout.

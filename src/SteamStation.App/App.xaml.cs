@@ -90,7 +90,8 @@ public partial class App : Application, IDisposable
             }
             await SetSteamMonitoringAsync(settings.General.MonitorSteamAutomatically);
 
-            ActivationRequest request = ActivationCommandRouter.Route(args.Arguments);
+            string arguments = string.Join(' ', Environment.GetCommandLineArgs().Skip(1));
+            ActivationRequest request = ActivationCommandRouter.Route(arguments, settings.General.StartMinimizedToTray);
             if (!request.StartInTray)
                 Dispatch(request.Command);
         }
@@ -104,8 +105,20 @@ public partial class App : Application, IDisposable
     private void OnActivated(object? sender, AppActivationArguments args)
     {
         string arguments = args.Data is global::Windows.ApplicationModel.Activation.ILaunchActivatedEventArgs launch ? launch.Arguments : string.Empty;
-        ActivationRequest request = ActivationCommandRouter.Route(arguments);
-        if (!request.StartInTray) _dispatcher?.TryEnqueue(() => Dispatch(request.Command));
+        if (_dispatcher?.TryEnqueue(async () =>
+        {
+            try
+            {
+                AppSettings settings = await _services.GetRequiredService<ISettingsStore>().LoadAsync();
+                ActivationRequest request = ActivationCommandRouter.Route(arguments, settings.General.StartMinimizedToTray);
+                if (!request.StartInTray) Dispatch(request.Command);
+            }
+            catch (Exception exception)
+            {
+                _services.GetRequiredService<IAppLogger>().LogError("ActivationFailed", exception);
+            }
+        }) != true)
+            _services.GetRequiredService<IAppLogger>().LogError("ActivationDispatchFailed", new InvalidOperationException("The UI dispatcher is unavailable."));
     }
 
     internal async Task SetSteamMonitoringAsync(bool enabled)
