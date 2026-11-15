@@ -14,6 +14,8 @@ using SteamStation.Triggers.Steam;
 using SteamStation.Windows.Diagnostics;
 using SteamStation.Windows.Storage;
 using SteamStation.Windows.Displays;
+using SteamStation.Windows.Audio;
+using SteamStation.Core.Audio;
 using SteamStation.GoogleTv;
 using SteamStation.Tcl;
 using WinRT.Interop;
@@ -54,6 +56,7 @@ public partial class App : Application, IDisposable
             .AddSingleton(new ProviderCatalog(HomeAssistantProviderDescriptors.All.Concat([GoogleTvInputProvider.Descriptor, TclGoogleTvInputProvider.Descriptor, new ProviderDescriptor("none", "No input change", 1, ProviderCapabilities.None)])))
             .AddSingleton<SteamMonitorStatus>()
             .AddSingleton<IDisplayController, WindowsDisplayController>()
+            .AddSingleton<IAudioOutputController, WindowsAudioOutputController>()
             .AddSingleton<AppAutomationNotifier>()
             .AddSingleton<IAutomationNotifier>(services => services.GetRequiredService<AppAutomationNotifier>())
             .AddSingleton<AutomationService>()
