@@ -1,4 +1,3 @@
-using SteamStation.Core.Audio;
 using SteamStation.Core.Configuration;
 
 namespace SteamStation.Core;
@@ -7,8 +6,8 @@ public enum StatusSeverity { Ok, Attention, Problem, NotApplicable }
 
 public sealed record StatusLine(string Name, StatusSeverity Severity, string Text);
 
-/// <summary>Everything the settings page status list shows; the play screen flag and the present audio devices are null when they could not be read.</summary>
-public sealed record StatusInputs(AppSettings Settings, HealthStatus? LatestHealth, string? SwitchFailure, string? LastSwitchSuccess, bool? PlayScreenConnected, IReadOnlyList<AudioDevice>? PresentAudioDevices);
+/// <summary>Everything the settings page status list shows; the play screen flag is null when it could not be read.</summary>
+public sealed record StatusInputs(AppSettings Settings, HealthStatus? LatestHealth, string? SwitchFailure, string? LastSwitchSuccess, bool? PlayScreenConnected);
 
 public static class StatusPanel
 {
@@ -29,21 +28,7 @@ public static class StatusPanel
                 : input.LastSwitchSuccess is not null ? new("Last switch", StatusSeverity.Ok, input.LastSwitchSuccess)
                 : new("Last switch", StatusSeverity.NotApplicable, "No switch yet"),
         };
-        if (settings.Audio.Priority.Count > 0)
-            lines.Add(AudioOutput(settings.Audio.Priority, input.PresentAudioDevices));
         return lines;
-    }
-
-    // Answers what Play mode will use. The top device is often the TV, which is normally not connected while it is off, so a missing device is never a problem.
-    private static StatusLine AudioOutput(IReadOnlyList<AudioDevice> priority, IReadOnlyList<AudioDevice>? present)
-    {
-        if (present is null) return new("Audio output", StatusSeverity.NotApplicable, "Devices could not be listed");
-        IReadOnlyList<AudioChoice> rows = AudioDeviceLists.Annotate(priority, present);
-        AudioChoice? connected = rows.FirstOrDefault(row => row.Connected == true);
-        if (connected is null) return new("Audio output", StatusSeverity.NotApplicable, "No listed device connected: output stays unchanged");
-        return ReferenceEquals(connected, rows[0])
-            ? new("Audio output", StatusSeverity.Ok, $"Play mode will use {connected.Device.Name}")
-            : new("Audio output", StatusSeverity.NotApplicable, $"Play mode will use {connected.Device.Name} ({rows[0].Device.Name} not connected)");
     }
 
     private static StatusLine TvRemote(bool configured, HealthDetail? detail)

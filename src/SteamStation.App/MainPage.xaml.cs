@@ -31,9 +31,7 @@ public sealed partial class MainPage : Page, IDisposable
     private readonly AutomationService _automation;
     private readonly HealthMonitor _health;
     private readonly TrayStateController _trayState;
-    private readonly IAudioOutputController _audioOutput;
     private bool? _playScreenConnected;
-    private IReadOnlyList<AudioDevice>? _presentAudioDevices;
     private AppSettings _settings = new();
     private bool _pageDirty;
     private bool _suppressNavigation;
@@ -59,7 +57,6 @@ public sealed partial class MainPage : Page, IDisposable
         _serializedStore = services.GetRequiredService<SerializedSettingsStore>();
         _health = services.GetRequiredService<HealthMonitor>();
         _trayState = services.GetRequiredService<TrayStateController>();
-        _audioOutput = services.GetRequiredService<IAudioOutputController>();
         ((App)Application.Current).StatusChanged += UpdateSetupStatus;
         Loaded += OnLoaded;
         Navigation.SelectedItem = Navigation.MenuItems.OfType<NavigationViewItem>().Single(item => Equals(item.Tag, "General"));
@@ -648,7 +645,7 @@ public sealed partial class MainPage : Page, IDisposable
 
     private void UpdateSetupStatus()
     {
-        IReadOnlyList<StatusLine> lines = StatusPanel.Build(new(_settings, _health.LatestResult, _trayState.FailureReason, _trayState.LastSwitchSuccess, _playScreenConnected, _presentAudioDevices));
+        IReadOnlyList<StatusLine> lines = StatusPanel.Build(new(_settings, _health.LatestResult, _trayState.FailureReason, _trayState.LastSwitchSuccess, _playScreenConnected));
         StatusList.Children.Clear();
         StatusList.Children.Add(new TextBlock { Text = "Status", FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextAlignment = TextAlignment.Right, Opacity = 0.7 });
         foreach (StatusLine line in lines)
@@ -668,21 +665,14 @@ public sealed partial class MainPage : Page, IDisposable
         _ => Microsoft.UI.Colors.Gray,
     };
 
-    // Whether the play screen and a pinned audio device are connected comes from local enumeration, never from Home Assistant.
+    // Whether the play screen is connected comes from local enumeration, never from Home Assistant.
     private async Task RefreshLocalStatusAsync()
     {
         _playScreenConnected = null;
-        _presentAudioDevices = null;
         try
         {
             if (!string.IsNullOrWhiteSpace(_settings.Displays.TargetDisplayId))
                 _playScreenConnected = (await _displays.EnumerateAsync()).Any(endpoint => endpoint.StableId == _settings.Displays.TargetDisplayId);
-        }
-        catch (Exception) { }
-        try
-        {
-            if (_settings.Audio.Priority.Count > 0)
-                _presentAudioDevices = await _audioOutput.EnumerateAsync(CancellationToken.None);
         }
         catch (Exception) { }
         UpdateSetupStatus();
