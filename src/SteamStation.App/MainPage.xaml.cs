@@ -362,19 +362,21 @@ public sealed partial class MainPage : Page, IDisposable
         var refreshScreens = new Button { Content = "Refresh screens", HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom };
         bool loadingPins = false;
         DisplayEndpoint? selectedEndpoint = null;
+        bool offline = false;
 
         static ComboBoxItem Option(string text, object? value) => new() { Content = text, Tag = value ?? "unset" };
         static bool IsUnset(ComboBox box) => Equals((box.SelectedItem as ComboBoxItem)?.Tag, "unset");
         void SelectValue(ComboBox box, object value) => box.SelectedItem = box.Items.OfType<ComboBoxItem>().FirstOrDefault(item => Equals(item.Tag, value));
+        IEnumerable<DisplayQuality> ActiveModes() => offline ? _settings.Displays.KnownModes : selectedEndpoint?.Modes ?? [];
         void LoadRefreshOptions(int? preferred)
         {
             bool wasLoading = loadingPins; loadingPins = true; refresh.Items.Clear(); refresh.Items.Add(Option("Not pinned", null));
-            IEnumerable<DisplayQuality> modes = selectedEndpoint?.Modes ?? [];
+            IEnumerable<DisplayQuality> modes = ActiveModes();
             if (!IsUnset(resolution) && (resolution.SelectedItem as ComboBoxItem)?.Tag is ValueTuple<int, int> size) modes = modes.Where(mode => mode.Width == size.Item1 && mode.Height == size.Item2);
             foreach (int rate in modes.Select(mode => mode.RefreshRate).Distinct().OrderByDescending(value => value)) refresh.Items.Add(Option($"{rate} Hz", rate));
             if (preferred is int value) SelectValue(refresh, value);
             if (refresh.SelectedItem is null) refresh.SelectedIndex = 0;
-            refresh.IsEnabled = selectedEndpoint is not null && refresh.Items.Count > 1; loadingPins = wasLoading;
+            refresh.IsEnabled = (selectedEndpoint is not null || offline) && refresh.Items.Count > 1; loadingPins = wasLoading;
         }
         void LoadPins(bool preferSaved)
         {
@@ -384,8 +386,34 @@ public sealed partial class MainPage : Page, IDisposable
             resolution.Items.Clear(); refresh.Items.Clear(); hdr.Items.Clear();
             resolution.Items.Add(Option("Not pinned", null)); refresh.Items.Add(Option("Not pinned", null)); hdr.Items.Add(Option("Not pinned", null));
             bool capabilitiesAvailable = selectedEndpoint is { Active: true, Current: not null } && selectedEndpoint.Modes.Count > 0;
+            offline = false;
             if (!capabilitiesAvailable)
             {
+                if (!string.IsNullOrWhiteSpace(playId) && _settings.Displays.KnownModes.Count > 0)
+                {
+                    offline = true;
+                    foreach (var size in _settings.Displays.KnownModes.Select(mode => (mode.Width, mode.Height)).Distinct().OrderByDescending(size => size.Width * size.Height)) resolution.Items.Add(Option($"{size.Width} x {size.Height}", size));
+                    if (_settings.Displays.KnownHdrSupported) { hdr.Items.Add(Option("On", true)); hdr.Items.Add(Option("Off", false)); }
+                    if (preferSaved && _settings.Displays.PinnedWidth is int offlineWidth && _settings.Displays.PinnedHeight is int offlineHeight)
+                    {
+                        if (resolution.Items.OfType<ComboBoxItem>().All(item => !Equals(item.Tag, (offlineWidth, offlineHeight)))) resolution.Items.Add(Option($"{offlineWidth} x {offlineHeight}", (offlineWidth, offlineHeight)));
+                        SelectValue(resolution, (offlineWidth, offlineHeight));
+                    }
+                    if (resolution.SelectedItem is null) resolution.SelectedIndex = 0;
+                    LoadRefreshOptions(preferSaved ? _settings.Displays.PinnedRefreshRate : null);
+                    if (preferSaved && _settings.Displays.PinnedRefreshRate is int offlineRate && refresh.Items.OfType<ComboBoxItem>().All(item => !Equals(item.Tag, offlineRate))) { refresh.Items.Add(Option($"{offlineRate} Hz", offlineRate)); SelectValue(refresh, offlineRate); }
+                    if (preferSaved && _settings.Displays.PinnedHdr is bool offlineHdr)
+                    {
+                        if (hdr.Items.OfType<ComboBoxItem>().All(item => !Equals(item.Tag, offlineHdr))) hdr.Items.Add(Option(offlineHdr ? "On" : "Off", offlineHdr));
+                        SelectValue(hdr, offlineHdr);
+                    }
+                    if (hdr.SelectedItem is null) hdr.SelectedIndex = 0;
+                    resolution.IsEnabled = true; hdr.IsEnabled = true; useCurrent.IsEnabled = false;
+                    activatePlay.IsEnabled = selectedEndpoint is not null && !selectedEndpoint.Active;
+                    SetInlineStatus(screenStatus, "The Play screen cannot be read right now. These options come from the last time it was readable; enable it to detect its current settings.", false);
+                    loadingPins = false;
+                    return;
+                }
                 if (_settings.Displays.PinnedWidth is int savedWidth && _settings.Displays.PinnedHeight is int savedHeight) { resolution.Items.Add(Option($"{savedWidth} x {savedHeight}", (savedWidth, savedHeight))); resolution.SelectedIndex = 1; } else resolution.SelectedIndex = 0;
                 if (_settings.Displays.PinnedRefreshRate is int savedRate) { refresh.Items.Add(Option($"{savedRate} Hz", savedRate)); refresh.SelectedIndex = 1; } else refresh.SelectedIndex = 0;
                 if (_settings.Displays.PinnedHdr is bool inactiveSavedHdr) { hdr.Items.Add(Option(inactiveSavedHdr ? "On" : "Off", inactiveSavedHdr)); hdr.SelectedIndex = 1; } else hdr.SelectedIndex = 0;
@@ -416,7 +444,7 @@ public sealed partial class MainPage : Page, IDisposable
         {
             string? playId = (play.SelectedItem as ComboBoxItem)?.Tag as string;
             if (string.IsNullOrWhiteSpace(playId)) return;
-            if (selectedEndpoint is null)
+            if (selectedEndpoint is null && !offline)
             {
                 _settings = _settings with { Displays = _settings.Displays with { TargetDisplayId = playId, CalibrationRequired = false } };
             }
@@ -425,8 +453,8 @@ public sealed partial class MainPage : Page, IDisposable
                 (int Width, int Height)? size = IsUnset(resolution) ? null : ((int Width, int Height)?)(resolution.SelectedItem as ComboBoxItem)?.Tag;
                 int? rate = IsUnset(refresh) ? null : (int?)(refresh.SelectedItem as ComboBoxItem)?.Tag;
                 bool? hdrValue = IsUnset(hdr) ? null : (bool?)(hdr.SelectedItem as ComboBoxItem)?.Tag;
-                if (size is not null && rate is not null && !selectedEndpoint.Modes.Any(mode => mode.Width == size.Value.Width && mode.Height == size.Value.Height && mode.RefreshRate == rate)) { SetStatus("That resolution and refresh-rate combination is not supported by the Play screen.", false); return; }
-                _settings = _settings with { Displays = _settings.Displays with { DesktopDisplayId = null, TargetDisplayId = playId, CalibrationRequired = false, PinsInitialized = selectedEndpoint.Current is not null, PinnedWidth = size?.Width, PinnedHeight = size?.Height, PinnedRefreshRate = rate, PinnedHdr = hdrValue } };
+                if (size is not null && rate is not null && !ActiveModes().Any(mode => mode.Width == size.Value.Width && mode.Height == size.Value.Height && mode.RefreshRate == rate)) { SetStatus("That resolution and refresh-rate combination is not supported by the Play screen.", false); return; }
+                _settings = _settings with { Displays = _settings.Displays with { DesktopDisplayId = null, TargetDisplayId = playId, CalibrationRequired = false, PinsInitialized = offline ? _settings.Displays.PinsInitialized : selectedEndpoint!.Current is not null, PinnedWidth = size?.Width, PinnedHeight = size?.Height, PinnedRefreshRate = rate, PinnedHdr = hdrValue } };
             }
             await SaveSettingsAsync("Displays saved automatically.");
             UpdateSetupStatus();
@@ -443,10 +471,11 @@ public sealed partial class MainPage : Page, IDisposable
         FormPanel.Children.Add(InfoText("Choose the one screen used for gaming. Play mode shows only this screen; Desktop mode restores every other connected screen. SteamStation remembers a disconnected selection until it returns."));
         FormPanel.Children.Add(Row(play, HelpButton("Play screen", "Required. SteamStation never selects a Play screen automatically. Choose it explicitly; the stable selection remains saved when the screen is unplugged or powered off."), refreshScreens));
         FormPanel.Children.Add(SectionHeader("Pinned Play-screen settings"));
-        FormPanel.Children.Add(InfoText("Pins keep selected Play-screen quality settings consistent when entering Play mode. Options come only from the active Play screen; unsupported or unreadable settings stay disabled. Choose Not pinned to leave a setting unchanged."));
+        FormPanel.Children.Add(InfoText("Pins keep selected Play-screen quality settings consistent when entering Play mode. Options come from the active Play screen, or from the last time it was readable while it is off or disconnected; unsupported settings stay disabled. Choose Not pinned to leave a setting unchanged."));
         FormPanel.Children.Add(screenStatus);
         FormPanel.Children.Add(Row(useCurrent, activatePlay, HelpButton("Pin detected settings", "Pins the resolution, refresh rate, and HDR state currently reported by the active Play screen. Enable the screen first if it is inactive. Changes are saved automatically.")));
         FormPanel.Children.Add(Row(resolution, refresh)); FormPanel.Children.Add(hdr);
+        FormPanel.Children.Add(await CreateAudioSectionAsync());
         if (!_settings.General.SetupCompleted) { var back = WizardButton("Back", false); back.Click += (_, _) => Select("General"); var next = WizardButton("Next"); next.Click += (_, _) => Select("Devices"); FormPanel.Children.Add(WizardRow(back, next)); }
     }
     private const string StartupRunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";

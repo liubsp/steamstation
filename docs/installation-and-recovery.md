@@ -8,6 +8,8 @@ General has a separate, default-checked "Start minimized to tray" option beside 
 
 In SteamStation, configure General, explicitly select the Play screen under Displays, then configure Home Assistant power and TCL input under Play screen control. Required inputs are marked. Enable `Monitor Steam Big Picture automatically` from General or the identically named checked tray item.
 
+Pins can be set while the Play screen is off, using the options saved the last time it was readable; enable the screen once to capture them. Under Audio output on Displays, list devices in priority order: Play mode switches to the first connected one and returning to the desktop restores the previous output. If the sound is on the wrong device after an interrupted run, return to desktop from the tray to retry the restore, or choose the device in Windows sound settings. SteamStation changes the output through an undocumented Windows interface.
+
 Return to desktop remains available in the tray. It activates every connected screen except the saved Play screen before TV shutdown is attempted. If native recovery is needed while SteamStation is unavailable, press Win+P and select a usable Windows layout.
 
 Uninstall from Settings > Apps > Installed apps > SteamStation. Settings and the encrypted token under `%LocalAppData%\SteamStation` are retained for reinstall/upgrade; delete that folder manually only for a full data reset.
