@@ -1,3 +1,4 @@
+using SteamStation.Core.Audio;
 using SteamStation.Core.Configuration;
 using SteamStation.Core.Providers;
 
@@ -27,6 +28,13 @@ public sealed record DisplayQuality(int Width, int Height, int RefreshRate, bool
     public bool Meets(DisplayQuality minimum) => Width >= minimum.Width && Height >= minimum.Height && RefreshRate >= minimum.RefreshRate && (!minimum.Hdr || Hdr);
 }
 
+public interface IStationObservations
+{
+    Task ObserveDisplayAsync(DisplayEndpoint playScreen, CancellationToken cancellationToken);
+    Task ObserveAudioDevicesAsync(IReadOnlyList<AudioDevice> present, CancellationToken cancellationToken);
+    Task SetPendingAudioRestoreAsync(string? deviceId, CancellationToken cancellationToken);
+}
+
 public interface IAutomationNotifier { void Report(TransitionStage stage, string message, bool isError = false); }
 
 public sealed class NullInputProvider : IInputProvider
@@ -42,11 +50,14 @@ public sealed class StationCoordinator : IDisposable
     private readonly IPowerProvider _power;
     private readonly IInputProvider _input;
     private readonly IAutomationNotifier _notifications;
+    private readonly IAudioOutputController? _audio;
+    private readonly IStationObservations? _observations;
+    private string? _previousAudioDefault;
     private CancellationTokenSource? _transition;
     public StationMode CurrentMode { get; private set; } = StationMode.Desktop;
 
-    public StationCoordinator(IDisplayController displays, IPowerProvider power, IInputProvider input, IAutomationNotifier notifications)
-        => (_displays, _power, _input, _notifications) = (displays, power, input, notifications);
+    public StationCoordinator(IDisplayController displays, IPowerProvider power, IInputProvider input, IAutomationNotifier notifications, IAudioOutputController? audio = null, IStationObservations? observations = null)
+        => (_displays, _power, _input, _notifications, _audio, _observations) = (displays, power, input, notifications, audio, observations);
 
     public async Task<TransitionResult> RequestAsync(StationMode requested, AppSettings settings, CancellationToken cancellationToken = default)
     {
@@ -97,6 +108,7 @@ public sealed class StationCoordinator : IDisposable
             await _displays.SwitchAsync(StationMode.Target, settings.Displays.TargetDisplayId!, token).ConfigureAwait(false);
             Report(TransitionStage.ApplyingQuality, "Checking display quality.");
             DisplayQuality verifiedQuality = await _displays.EnsurePinnedQualityAsync(settings.Displays.TargetDisplayId!, new(settings.Displays.PinnedWidth, settings.Displays.PinnedHeight, settings.Displays.PinnedRefreshRate, settings.Displays.PinnedHdr), token).ConfigureAwait(false);
+            await ApplyAudioAsync(settings, token).ConfigureAwait(false);
             Report(TransitionStage.ParkingPointer, "Parking the pointer.");
             await _displays.ParkPointerAsync(token).ConfigureAwait(false);
             CurrentMode = StationMode.Target;
@@ -111,6 +123,7 @@ public sealed class StationCoordinator : IDisposable
                 using var recovery = new CancellationTokenSource(TimeSpan.FromSeconds(20));
                 try { await _displays.SwitchAsync(StationMode.Desktop, settings.Displays.TargetDisplayId!, recovery.Token).ConfigureAwait(false); CurrentMode = StationMode.Desktop; }
                 catch (Exception exception) { _notifications.Report(TransitionStage.Failed, "Automatic desktop recovery failed: " + exception.Message, true); }
+                await RestoreAudioAsync(settings, recovery.Token).ConfigureAwait(false);
                 try { await _power.TurnOffAsync(recovery.Token).ConfigureAwait(false); } catch (Exception) { }
             }
             throw;
@@ -123,6 +136,7 @@ public sealed class StationCoordinator : IDisposable
         Report(TransitionStage.RestoringDesktop, "Restoring the desktop display.");
         await _displays.SwitchAsync(StationMode.Desktop, settings.Displays.TargetDisplayId!, token).ConfigureAwait(false);
         CurrentMode = StationMode.Desktop;
+        await RestoreAudioAsync(settings, token).ConfigureAwait(false);
         Report(TransitionStage.PoweringOff, "Turning off the TV.");
         PowerResult result = new(false, "unknown", "TV shutdown was not verified.");
         for (int attempt = 0; attempt < 3 && !result.Success; attempt++)
@@ -137,6 +151,62 @@ public sealed class StationCoordinator : IDisposable
 
     public void Dispose() { _transition?.Cancel(); _transition?.Dispose(); _serial.Dispose(); }
 
+    private async Task ApplyAudioAsync(AppSettings settings, CancellationToken token)
+    {
+        try
+        {
+            DisplayEndpoint? play = (await _displays.EnumerateAsync(token).ConfigureAwait(false)).FirstOrDefault(endpoint => endpoint.StableId == settings.Displays.TargetDisplayId);
+            if (play is not null && _observations is not null) await _observations.ObserveDisplayAsync(play, token).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (!token.IsCancellationRequested) { ReportWarning("The play screen capabilities could not be saved: " + exception.Message); }
+        if (_audio is null) return;
+        bool pendingStored = false;
+        try
+        {
+            IReadOnlyList<AudioDevice> present = await _audio.EnumerateAsync(token).ConfigureAwait(false);
+            if (_observations is not null) await _observations.ObserveAudioDevicesAsync(present, token).ConfigureAwait(false);
+            AudioDevice? chosen = AudioOutputPlanner.ChoosePinned(settings.Audio.Priority, present);
+            if (chosen is null) return;
+            string? current = await _audio.GetDefaultIdAsync(token).ConfigureAwait(false);
+            if (string.Equals(current, chosen.Id, StringComparison.OrdinalIgnoreCase)) return;
+            if (_observations is not null && current is not null)
+            {
+                await _observations.SetPendingAudioRestoreAsync(current, token).ConfigureAwait(false);
+                pendingStored = true;
+            }
+            _previousAudioDefault = current;
+            await _audio.SetDefaultAsync(chosen.Id, token).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (!token.IsCancellationRequested)
+        {
+            ReportWarning("Audio output was not changed: " + exception.Message);
+            _previousAudioDefault = null;
+            if (pendingStored)
+            {
+                try { await _observations!.SetPendingAudioRestoreAsync(null, token).ConfigureAwait(false); }
+                catch (Exception clearFailure) when (!token.IsCancellationRequested) { ReportWarning("The saved audio restore point could not be cleared: " + clearFailure.Message); }
+            }
+        }
+    }
+
+    private async Task RestoreAudioAsync(AppSettings settings, CancellationToken token)
+    {
+        string? previous = settings.Audio.PendingRestoreDeviceId ?? _previousAudioDefault;
+        if (_audio is null || previous is null) return;
+        try
+        {
+            IReadOnlyList<AudioDevice> present = await _audio.EnumerateAsync(token).ConfigureAwait(false);
+            if (!present.Any(device => string.Equals(device.Id, previous, StringComparison.OrdinalIgnoreCase)))
+                ReportWarning("The previous audio output is no longer available, so the current output was kept.");
+            else if (!string.Equals(await _audio.GetDefaultIdAsync(token).ConfigureAwait(false), previous, StringComparison.OrdinalIgnoreCase))
+                await _audio.SetDefaultAsync(previous, token).ConfigureAwait(false);
+            _previousAudioDefault = null;
+            if (_observations is not null) await _observations.SetPendingAudioRestoreAsync(null, token).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (!token.IsCancellationRequested) { ReportWarning("Audio output was not restored: " + exception.Message); }
+    }
+
+    private void ReportWarning(string message) => _notifications.Report(CurrentMode == StationMode.Target ? TransitionStage.ApplyingQuality : TransitionStage.RestoringDesktop, message);
     private void Report(TransitionStage stage, string message) => _notifications.Report(stage, message);
     private static void RequirePlayScreen(AppSettings settings)
     {
