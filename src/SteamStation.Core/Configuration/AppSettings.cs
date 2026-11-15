@@ -1,16 +1,19 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using SteamStation.Core.Audio;
+using SteamStation.Core.Automation;
 
 namespace SteamStation.Core.Configuration;
 
 public sealed record AppSettings
 {
-    public const int CurrentSchemaVersion = 6;
+    public const int CurrentSchemaVersion = 7;
     public int SchemaVersion { get; init; } = CurrentSchemaVersion;
     public GeneralSettings General { get; init; } = new();
     public DisplaySettings Displays { get; init; } = new();
     public ControlSettings Control { get; init; } = new();
     public InputSettings Input { get; init; } = new();
+    public AudioSettings Audio { get; init; } = new();
     public TimingSettings Timings { get; init; } = new();
     public Dictionary<string, JsonElement> UnknownImportedProperties { get; init; } = new(StringComparer.Ordinal);
     [JsonExtensionData] public Dictionary<string, JsonElement> ExtensionData { get; init; } = new(StringComparer.Ordinal);
@@ -37,6 +40,15 @@ public sealed record DisplaySettings
     public int? PinnedHeight { get; init; }
     public int? PinnedRefreshRate { get; init; }
     public bool? PinnedHdr { get; init; }
+    public IReadOnlyList<DisplayQuality> KnownModes { get; init; } = [];
+    public bool KnownHdrSupported { get; init; }
+}
+
+public sealed record AudioSettings
+{
+    public IReadOnlyList<AudioDevice> Priority { get; init; } = [];
+    public IReadOnlyList<AudioDevice> Known { get; init; } = [];
+    public string? PendingRestoreDeviceId { get; init; }
 }
 
 public sealed record ControlSettings
