@@ -156,11 +156,12 @@ public sealed class StationCoordinator : IDisposable
         try
         {
             DisplayEndpoint? play = (await _displays.EnumerateAsync(token).ConfigureAwait(false)).FirstOrDefault(endpoint => endpoint.StableId == settings.Displays.TargetDisplayId);
-            if (play is not null && _observations is not null) await _observations.ObserveDisplayAsync(play, token).ConfigureAwait(false);
+            if (play is { Active: true, Current: not null } && _observations is not null) await _observations.ObserveDisplayAsync(play, token).ConfigureAwait(false);
         }
         catch (Exception exception) when (!token.IsCancellationRequested) { ReportWarning("The play screen capabilities could not be saved: " + exception.Message); }
         if (_audio is null) return;
         bool pendingStored = false;
+        bool setAttempted = false;
         try
         {
             IReadOnlyList<AudioDevice> present = await _audio.EnumerateAsync(token).ConfigureAwait(false);
@@ -175,11 +176,13 @@ public sealed class StationCoordinator : IDisposable
                 pendingStored = true;
             }
             _previousAudioDefault = current;
+            setAttempted = true;
             await _audio.SetDefaultAsync(chosen.Id, token).ConfigureAwait(false);
         }
         catch (Exception exception) when (!token.IsCancellationRequested)
         {
             ReportWarning("Audio output was not changed: " + exception.Message);
+            if (setAttempted) return;
             _previousAudioDefault = null;
             if (pendingStored)
             {
@@ -191,19 +194,8 @@ public sealed class StationCoordinator : IDisposable
 
     private async Task RestoreAudioAsync(AppSettings settings, CancellationToken token)
     {
-        string? previous = settings.Audio.PendingRestoreDeviceId ?? _previousAudioDefault;
-        if (_audio is null || previous is null) return;
-        try
-        {
-            IReadOnlyList<AudioDevice> present = await _audio.EnumerateAsync(token).ConfigureAwait(false);
-            if (!present.Any(device => string.Equals(device.Id, previous, StringComparison.OrdinalIgnoreCase)))
-                ReportWarning("The previous audio output is no longer available, so the current output was kept.");
-            else if (!string.Equals(await _audio.GetDefaultIdAsync(token).ConfigureAwait(false), previous, StringComparison.OrdinalIgnoreCase))
-                await _audio.SetDefaultAsync(previous, token).ConfigureAwait(false);
-            _previousAudioDefault = null;
-            if (_observations is not null) await _observations.SetPendingAudioRestoreAsync(null, token).ConfigureAwait(false);
-        }
-        catch (Exception exception) when (!token.IsCancellationRequested) { ReportWarning("Audio output was not restored: " + exception.Message); }
+        if (_audio is null) return;
+        if (await AudioRestore.RestoreAsync(_audio, _observations, _previousAudioDefault ?? settings.Audio.PendingRestoreDeviceId, ReportWarning, token).ConfigureAwait(false)) _previousAudioDefault = null;
     }
 
     private void ReportWarning(string message) => _notifications.Report(CurrentMode == StationMode.Target ? TransitionStage.ApplyingQuality : TransitionStage.RestoringDesktop, message);

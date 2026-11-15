@@ -27,10 +27,21 @@ public sealed class SerializedSettingsStore(ISettingsStore inner) : ISettingsSto
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            AppSettings updated = update(await inner.LoadAsync(cancellationToken).ConfigureAwait(false));
-            await inner.SaveAsync(updated, cancellationToken).ConfigureAwait(false);
+            AppSettings current = await inner.LoadAsync(cancellationToken).ConfigureAwait(false);
+            AppSettings updated = update(current);
+            if (!ReferenceEquals(updated, current)) await inner.SaveAsync(updated, cancellationToken).ConfigureAwait(false);
             return updated;
         }
         finally { _gate.Release(); }
     }
+}
+
+public static class SettingsMerge
+{
+    // Audio.Known, Audio.PendingRestoreDeviceId and the display snapshot are written by Play-mode observations, not by the settings UI.
+    public static AppSettings TakeObservations(AppSettings page, AppSettings current) => page with
+    {
+        Displays = page.Displays with { KnownModes = current.Displays.KnownModes, KnownHdrSupported = current.Displays.KnownHdrSupported },
+        Audio = page.Audio with { Known = current.Audio.Known, PendingRestoreDeviceId = current.Audio.PendingRestoreDeviceId },
+    };
 }

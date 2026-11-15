@@ -43,6 +43,7 @@ internal sealed class AutomationService : IDisposable
                 if (mode == StationMode.Target) return new(false, mode, TransitionStage.Failed, configurationError!);
                 if (settings.Displays.CalibrationRequired || string.IsNullOrWhiteSpace(settings.Displays.TargetDisplayId)) return new(false, mode, TransitionStage.Failed, "Select a play screen before using Return to desktop.");
                 await _displays.SwitchAsync(StationMode.Desktop, settings.Displays.TargetDisplayId, next.Token).ConfigureAwait(false);
+                await AudioRestore.RestoreAsync(_audio, _observations, settings.Audio.PendingRestoreDeviceId, message => _notifier.Report(TransitionStage.RestoringDesktop, message), next.Token).ConfigureAwait(false);
                 result = new(true, StationMode.Desktop, TransitionStage.Completed, "Desktop restored. TV shutdown was skipped because device control is not configured.");
             }
             else

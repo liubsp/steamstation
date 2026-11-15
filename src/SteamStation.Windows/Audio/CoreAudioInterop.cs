@@ -57,7 +57,7 @@ internal class MMDeviceEnumeratorClass
 }
 
 // UNDOCUMENTED: Windows ships no public API for changing the default audio endpoint. This is the
-// IPolicyConfig (Vista-layout) interface that audio switchers rely on; the vtable order below must
+// IPolicyConfig (Windows 7 and later layout, IID F8679F50) interface that audio switchers rely on; the vtable order below must
 // match it exactly, so the methods we do not call are declared as placeholders.
 [ComImport, Guid("F8679F50-850A-41CF-9C72-430F290290C8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface IPolicyConfig

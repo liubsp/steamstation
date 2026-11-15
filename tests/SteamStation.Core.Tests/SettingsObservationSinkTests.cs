@@ -53,21 +53,37 @@ public sealed class SettingsObservationSinkTests
     }
 
     [Fact]
-    public async Task SavedEventCarriesTheStoredSettings()
+    public async Task ObservationsThatChangeNothingWriteNothing()
     {
-        var sink = new SettingsObservationSink(new SerializedSettingsStore(new MemoryStore(new())));
-        AppSettings? seen = null;
-        sink.Saved += settings => seen = settings;
-        await sink.SetPendingAudioRestoreAsync("previous", default);
-        Assert.Equal("previous", seen?.Audio.PendingRestoreDeviceId);
+        var store = new MemoryStore(new() { Audio = new() { Known = [Dac], PendingRestoreDeviceId = "p" }, Displays = new() { KnownModes = [new(1920, 1080, 60, false)] } });
+        var sink = new SettingsObservationSink(new SerializedSettingsStore(store));
+        await sink.ObserveAudioDevicesAsync([Dac], default);
+        await sink.SetPendingAudioRestoreAsync("p", default);
+        await sink.ObserveDisplayAsync(new("play", "Play", true, false, [new(1920, 1080, 60, false)]), default);
+        Assert.Equal(0, store.Saves);
     }
 
+    [Fact]
+    public void TakeObservationsKeepsPageEditsButUsesStoredObservationFields()
+    {
+        AppSettings page = new() { General = new() { SetupCompleted = true }, Audio = new() { Priority = [Tv], Known = [], PendingRestoreDeviceId = "stale" }, Displays = new() { PinnedWidth = 1920, KnownModes = [] } };
+        AppSettings stored = new() { Audio = new() { Priority = [], Known = [Dac], PendingRestoreDeviceId = "fresh" }, Displays = new() { KnownModes = [new(3840, 2160, 120, true)], KnownHdrSupported = true } };
+        AppSettings merged = SettingsMerge.TakeObservations(page, stored);
+        Assert.True(merged.General.SetupCompleted);
+        Assert.Equal([Tv], merged.Audio.Priority);
+        Assert.Equal(1920, merged.Displays.PinnedWidth);
+        Assert.Equal([Dac], merged.Audio.Known);
+        Assert.Equal("fresh", merged.Audio.PendingRestoreDeviceId);
+        Assert.Equal(stored.Displays.KnownModes, merged.Displays.KnownModes);
+        Assert.True(merged.Displays.KnownHdrSupported);
+    }
     private sealed class MemoryStore(AppSettings initial) : ISettingsStore
     {
         public AppSettings Current { get; private set; } = initial;
         public bool Delay { get; init; }
         public string? LastRecoveryMessage => null;
         public async Task<AppSettings> LoadAsync(CancellationToken cancellationToken = default) { AppSettings snapshot = Current; if (Delay) await Task.Delay(20, cancellationToken); return snapshot; }
-        public Task SaveAsync(AppSettings settings, CancellationToken cancellationToken = default) { Current = settings; return Task.CompletedTask; }
+        public int Saves { get; private set; }
+        public Task SaveAsync(AppSettings settings, CancellationToken cancellationToken = default) { Current = settings; Saves++; return Task.CompletedTask; }
     }
 }

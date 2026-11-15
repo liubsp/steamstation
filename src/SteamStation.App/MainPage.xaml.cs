@@ -20,7 +20,7 @@ public sealed partial class MainPage : Page, IDisposable
 {
     private static readonly JsonSerializerOptions SnapshotJsonOptions = new(JsonSerializerDefaults.Web) { WriteIndented = true };
     private readonly ISettingsStore _settingsStore;
-    private readonly SettingsObservationSink _observations;
+    private readonly SerializedSettingsStore _serializedStore;
     private readonly ISecretStore _secretStore;
     private readonly IDiagnosticExporter _diagnosticExporter;
     private readonly IControlProviderService _controlProvider;
@@ -47,8 +47,7 @@ public sealed partial class MainPage : Page, IDisposable
         _steamStatus = services.GetRequiredService<SteamMonitorStatus>();
         _displays = services.GetRequiredService<IDisplayController>();
         _automation = services.GetRequiredService<AutomationService>();
-        _observations = services.GetRequiredService<SettingsObservationSink>();
-        _observations.Saved += OnObservationsSaved;
+        _serializedStore = services.GetRequiredService<SerializedSettingsStore>();
         Loaded += OnLoaded;
         Navigation.SelectedItem = Navigation.MenuItems.OfType<NavigationViewItem>().Single(item => Equals(item.Tag, "General"));
     }
@@ -60,10 +59,7 @@ public sealed partial class MainPage : Page, IDisposable
     public void ShowMessage(string message) => SetStatus(message);
     public async Task RefreshSetupStatusAsync() { _settings = await _settingsStore.LoadAsync(); UpdateSetupStatus(); }
 
-    public void Dispose() { _observations.Saved -= OnObservationsSaved; _settingsSaveGate.Dispose(); }
-
-    private void OnObservationsSaved(AppSettings saved) => DispatcherQueue.TryEnqueue(() =>
-        _settings = _settings with { Displays = _settings.Displays with { KnownModes = saved.Displays.KnownModes, KnownHdrSupported = saved.Displays.KnownHdrSupported }, Audio = _settings.Audio with { Known = saved.Audio.Known, PendingRestoreDeviceId = saved.Audio.PendingRestoreDeviceId } });
+    public void Dispose() => _settingsSaveGate.Dispose();
 
     public void UpdateSteamMonitoringPreference(bool enabled)
     {
@@ -552,7 +548,7 @@ public sealed partial class MainPage : Page, IDisposable
         string[] issues = GetSetupIssues(_settings);
         if (issues.Length > 0) { SetStatus("Finish these steps first: " + string.Join(", ", issues)); return; }
         _settings = _settings with { General = _settings.General with { SetupCompleted = true } };
-        await _settingsStore.SaveAsync(_settings);
+        _settings = await _serializedStore.UpdateAsync(current => SettingsMerge.TakeObservations(_settings, current));
         var question = new ContentDialog { XamlRoot = XamlRoot, Title = "Start SteamStation when you sign in?", Content = "You can change this later in General settings or Windows Startup apps.", PrimaryButtonText = "Enable", SecondaryButtonText = "Not now", DefaultButton = ContentDialogButton.Secondary };
         if (await question.ShowAsync() == ContentDialogResult.Primary) await SetStartupStateAsync(true);
         Select("General"); SetStatus("Setup complete.");
@@ -588,7 +584,7 @@ public sealed partial class MainPage : Page, IDisposable
         await _settingsSaveGate.WaitAsync();
         try
         {
-            await _settingsStore.SaveAsync(_settings);
+            _settings = await _serializedStore.UpdateAsync(current => SettingsMerge.TakeObservations(_settings, current));
             if (!string.IsNullOrWhiteSpace(successMessage)) SetStatus(successMessage);
             return true;
         }
