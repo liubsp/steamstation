@@ -40,8 +40,31 @@ public sealed partial class MainWindow : Window
         await _fit;
         if (_lifetime.IsStopping) return;
         AppWindow.Show();
+        if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter) presenter.Restore();
         Activate();
+        BringToForeground(WindowNative.GetWindowHandle(this));
         if (RootFrame.Content is MainPage page) await page.OnSettingsOpenedAsync();
+    }
+
+    // Activate() alone is refused by Windows when another process owns the foreground, which leaves the window behind other windows. Sharing input state with the foreground thread lifts that restriction.
+    private static void BringToForeground(IntPtr window)
+    {
+        IntPtr foreground = GetForegroundWindow();
+        if (foreground == window) return;
+        uint currentThread = GetCurrentThreadId();
+        uint foregroundThread = foreground == IntPtr.Zero ? 0 : GetWindowThreadProcessId(foreground, out _);
+        bool attached = foregroundThread != 0 && foregroundThread != currentThread && AttachThreadInput(currentThread, foregroundThread, true);
+        try
+        {
+            SetWindowPos(window, HwndTopmost, 0, 0, 0, 0, SwpNoMove | SwpNoSize);
+            SetWindowPos(window, HwndNoTopmost, 0, 0, 0, 0, SwpNoMove | SwpNoSize);
+            BringWindowToTop(window);
+            SetForegroundWindow(window);
+        }
+        finally
+        {
+            if (attached) AttachThreadInput(currentThread, foregroundThread, false);
+        }
     }
 
     public async void ShowDiagnostics()
@@ -88,8 +111,20 @@ public sealed partial class MainWindow : Window
 
     public Task RefreshSetupStatusAsync() => RootFrame.Content is MainPage page ? page.RefreshSetupStatusAsync() : Task.CompletedTask;
 
+    private static readonly IntPtr HwndTopmost = new(-1);
+    private static readonly IntPtr HwndNoTopmost = new(-2);
+    private const uint SwpNoSize = 0x0001;
+    private const uint SwpNoMove = 0x0002;
+
     [DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(IntPtr window);
+    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] private static extern bool AttachThreadInput(uint attach, uint attachTo, [MarshalAs(UnmanagedType.Bool)] bool value);
+    [DllImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] private static extern bool SetWindowPos(IntPtr window, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
+    [DllImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] private static extern bool BringWindowToTop(IntPtr window);
+    [DllImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] private static extern bool SetForegroundWindow(IntPtr window);
 
     private async void OnClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
