@@ -39,6 +39,7 @@ internal sealed class TrayIconService : IDisposable
     private bool _started;
     private ApplicationVisualState _state = ApplicationVisualState.Desktop;
     private string _lastResult = "Ready";
+    private string? _healthReason;
     private bool _automaticMonitoringEnabled;
 
     public TrayIconService(IntPtr window, Action<ApplicationCommand> dispatch, IAppLogger logger)
@@ -90,10 +91,11 @@ internal sealed class TrayIconService : IDisposable
         _desktopIcon = _targetIcon = _transitionIcon = _errorIcon = IntPtr.Zero;
     }
 
-    public void Update(ApplicationVisualState state, string lastResult)
+    public void Update(ApplicationVisualState state, string lastResult, string? healthReason = null)
     {
         _state = state;
         _lastResult = lastResult;
+        _healthReason = healthReason;
         if (_started) AddOrUpdate(NimModify);
     }
 
@@ -106,6 +108,12 @@ internal sealed class TrayIconService : IDisposable
             throw new Win32Exception(Marshal.GetLastWin32Error());
     }
 
+    private string TipText()
+    {
+        string tip = _healthReason is not null && _state == ApplicationVisualState.Error ? $"SteamStation — {_healthReason}" : $"SteamStation — {_state}: {_lastResult}";
+        return tip[..Math.Min(127, tip.Length)];
+    }
+
     private NotifyIconData CreateData() => new()
     {
         Size = Marshal.SizeOf<NotifyIconData>(),
@@ -114,7 +122,7 @@ internal sealed class TrayIconService : IDisposable
         Flags = NifMessage | NifIcon | NifTip,
         CallbackMessage = CallbackMessage,
         Icon = ResolveIcon(),
-        Tip = $"SteamStation — {_state}: {_lastResult}"[..Math.Min(127, $"SteamStation — {_state}: {_lastResult}".Length)],
+        Tip = TipText(),
     };
 
     private IntPtr ResolveIcon() => _state switch
@@ -157,6 +165,7 @@ internal sealed class TrayIconService : IDisposable
         if (menu == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error());
         try
         {
+            if (_healthReason is not null) AppendMenu(menu, MfString | MfDisabled, 0, _healthReason);
             AppendMenu(menu, MfString | MfDisabled, 0, $"{_state} — {_lastResult}");
             AppendMenu(menu, MfSeparator, 0, null);
             AppendMenu(menu, MfString, 101, "Enter Play mode");

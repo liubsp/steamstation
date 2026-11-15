@@ -25,6 +25,7 @@ namespace SteamStation.App;
 public partial class App : Application, IDisposable
 {
     private static readonly TimeSpan SteamMonitoringDelay = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan HealthCheckInterval = TimeSpan.FromSeconds(60);
     private readonly ServiceProvider _services;
     private AppInstance? _mainInstance;
     private MainWindow? _window;
@@ -34,6 +35,8 @@ public partial class App : Application, IDisposable
     private Task? _steamMonitorTask;
     private CancellationTokenSource? _steamMonitorCancellation;
     private readonly SemaphoreSlim _steamMonitorGate = new(1, 1);
+    private Task? _healthMonitorTask;
+    private string _trayMessage = "Ready";
     private StationMode? _manualMode;
     private DateTimeOffset _manualModeSuppressUntil;
 
@@ -64,6 +67,8 @@ public partial class App : Application, IDisposable
             .AddSingleton<AppAutomationNotifier>()
             .AddSingleton<IAutomationNotifier>(services => services.GetRequiredService<AppAutomationNotifier>())
             .AddSingleton<AutomationService>()
+            .AddSingleton<IHealthCheck, HomeAssistantHealthCheck>()
+            .AddSingleton(services => new HealthMonitor(services.GetRequiredService<IHealthCheck>(), services.GetRequiredService<IAppLogger>(), () => services.GetRequiredService<TrayStateController>().IsTransitioning, IsHealthCheckConfiguredAsync))
             .BuildServiceProvider();
         UnhandledException += OnUnhandledException;
         TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
@@ -96,6 +101,7 @@ public partial class App : Application, IDisposable
                 await _services.GetRequiredService<ISettingsStore>().SaveAsync(settings);
             }
             await SetSteamMonitoringAsync(settings.General.MonitorSteamAutomatically);
+            StartHealthMonitoring();
 
             string arguments = string.Join(' ', Environment.GetCommandLineArgs().Skip(1));
             ActivationRequest request = ActivationCommandRouter.Route(arguments, settings.General.StartMinimizedToTray);
@@ -171,8 +177,8 @@ public partial class App : Application, IDisposable
                 _dispatcher?.TryEnqueue(() =>
                 {
                     ApplicationVisualState detected = change.State == TriggerStableState.Active ? ApplicationVisualState.TargetActive : ApplicationVisualState.Desktop;
-                    ApplicationVisualState state = _services.GetRequiredService<TrayStateController>().Set(detected);
-                    _tray?.Update(state, change.State == TriggerStableState.Active ? "Steam Big Picture active" : "Steam Big Picture inactive");
+                    _services.GetRequiredService<TrayStateController>().Set(detected);
+                    UpdateTray(change.State == TriggerStableState.Active ? "Steam Big Picture active" : "Steam Big Picture inactive");
                     StationMode mode = change.State == TriggerStableState.Active ? StationMode.Target : StationMode.Desktop;
                     if (_manualMode == mode && DateTimeOffset.UtcNow < _manualModeSuppressUntil) return;
                     _ = RunAutomationAsync(mode);
@@ -246,7 +252,8 @@ public partial class App : Application, IDisposable
     }
     private async Task RunAutomationAsync(StationMode mode)
     {
-        _tray?.Update(_services.GetRequiredService<TrayStateController>().Set(ApplicationVisualState.Transition), mode == StationMode.Target ? "Entering play mode" : "Returning to desktop");
+        _services.GetRequiredService<TrayStateController>().Set(ApplicationVisualState.Transition);
+        UpdateTray(mode == StationMode.Target ? "Entering play mode" : "Returning to desktop");
         _window?.UpdateMessage(mode == StationMode.Target ? "Entering Play mode..." : "Entering Desktop mode...");
         TransitionResult result = await _services.GetRequiredService<AutomationService>().RequestAsync(mode);
         if (result.Success)
@@ -256,9 +263,35 @@ public partial class App : Application, IDisposable
         }
         if (result.Success && mode == StationMode.Target && !await SteamBigPictureWindowActivator.MaximizeAndFocusAsync(TimeSpan.FromSeconds(15)))
             result = new(false, mode, TransitionStage.Failed, "Play mode is active, but Steam Big Picture could not be maximized and focused.");
-        ApplicationVisualState state = result.Success ? mode == StationMode.Target ? ApplicationVisualState.TargetActive : ApplicationVisualState.Desktop : ApplicationVisualState.Error;
-        _tray?.Update(_services.GetRequiredService<TrayStateController>().Set(state), result.Message);
+        TrayStateController controller = _services.GetRequiredService<TrayStateController>();
+        if (result.Success) controller.CompleteTransition(mode == StationMode.Target ? ApplicationVisualState.TargetActive : ApplicationVisualState.Desktop);
+        else controller.Set(ApplicationVisualState.Error);
+        UpdateTray(result.Message);
         _window?.UpdateMessage(result.Message);
+    }
+
+    private void UpdateTray(string? message = null)
+    {
+        if (message is not null) _trayMessage = message;
+        TrayStateController controller = _services.GetRequiredService<TrayStateController>();
+        _tray?.Update(controller.Effective, _trayMessage, controller.HealthReason);
+    }
+
+    private void StartHealthMonitoring()
+    {
+        HealthMonitor monitor = _services.GetRequiredService<HealthMonitor>();
+        monitor.Changed += status => _dispatcher?.TryEnqueue(() =>
+        {
+            _services.GetRequiredService<TrayStateController>().SetHealth(status);
+            UpdateTray();
+        });
+        _healthMonitorTask = monitor.RunAsync(HealthCheckInterval, _services.GetRequiredService<ApplicationLifetime>().Stopping);
+    }
+
+    private async Task<bool> IsHealthCheckConfiguredAsync()
+    {
+        AppSettings settings = await _services.GetRequiredService<ISettingsStore>().LoadAsync();
+        return IsSetupReady(settings) && await _services.GetRequiredService<ISecretStore>().HasHomeAssistantTokenAsync();
     }
 
     private async Task ShutdownAsync()
@@ -266,6 +299,7 @@ public partial class App : Application, IDisposable
         ApplicationLifetime lifetime = _services.GetRequiredService<ApplicationLifetime>();
         await SetSteamMonitoringAsync(false);
         await lifetime.StopAsync(_ => Task.CompletedTask);
+        if (_healthMonitorTask is not null) await _healthMonitorTask;
         _tray?.Dispose();
         if (_window is not null)
         {
@@ -281,7 +315,8 @@ public partial class App : Application, IDisposable
     {
         _services.GetRequiredService<IAppLogger>().LogError("UiUnhandledException", args.Exception);
         args.Handled = true;
-        _tray?.Update(_services.GetRequiredService<TrayStateController>().Set(ApplicationVisualState.Error), "Unexpected error - open diagnostics");
+        _services.GetRequiredService<TrayStateController>().Set(ApplicationVisualState.Error);
+        UpdateTray("Unexpected error - open diagnostics");
     }
 
     private void OnUnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs args)
