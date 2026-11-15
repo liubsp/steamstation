@@ -26,7 +26,7 @@ public sealed class SettingsObservationSink(SerializedSettingsStore store) : ISt
         var merged = known.ToList();
         foreach (AudioDevice device in present)
         {
-            int index = merged.FindIndex(entry => string.Equals(entry.Id, device.Id, StringComparison.OrdinalIgnoreCase));
+            int index = merged.FindIndex(entry => AudioDeviceLists.SameId(entry.Id, device.Id));
             if (index >= 0) merged[index] = device; else merged.Add(device);
         }
         return merged;

@@ -169,7 +169,7 @@ public sealed class StationCoordinator : IDisposable
             AudioDevice? chosen = AudioOutputPlanner.ChoosePinned(settings.Audio.Priority, present);
             if (chosen is null) return;
             string? current = await _audio.GetDefaultIdAsync(token).ConfigureAwait(false);
-            if (string.Equals(current, chosen.Id, StringComparison.OrdinalIgnoreCase)) return;
+            if (AudioDeviceLists.SameId(current, chosen.Id)) return;
             if (_observations is not null && current is not null)
             {
                 await _observations.SetPendingAudioRestoreAsync(current, token).ConfigureAwait(false);

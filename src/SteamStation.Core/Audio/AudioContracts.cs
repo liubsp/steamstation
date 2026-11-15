@@ -15,7 +15,7 @@ public static class AudioOutputPlanner
     {
         foreach (AudioDevice candidate in priority)
         {
-            if (present.Any(device => string.Equals(device.Id, candidate.Id, StringComparison.OrdinalIgnoreCase))) return candidate;
+            if (present.Any(device => AudioDeviceLists.SameId(device.Id, candidate.Id))) return candidate;
         }
         return null;
     }

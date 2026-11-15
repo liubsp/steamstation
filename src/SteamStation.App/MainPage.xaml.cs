@@ -408,7 +408,7 @@ public sealed partial class MainPage : Page, IDisposable
                         SelectValue(hdr, offlineHdr);
                     }
                     if (hdr.SelectedItem is null) hdr.SelectedIndex = 0;
-                    resolution.IsEnabled = true; hdr.IsEnabled = true; useCurrent.IsEnabled = false;
+                    resolution.IsEnabled = true; refresh.IsEnabled = refresh.Items.Count > 1; hdr.IsEnabled = hdr.Items.Count > 1; useCurrent.IsEnabled = false;
                     activatePlay.IsEnabled = selectedEndpoint is not null && !selectedEndpoint.Active;
                     SetInlineStatus(screenStatus, "The Play screen cannot be read right now. These options come from the last time it was readable; enable it to detect its current settings.", false);
                     loadingPins = false;

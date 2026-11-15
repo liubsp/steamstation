@@ -11,9 +11,9 @@ public static class AudioRestore
         try
         {
             IReadOnlyList<AudioDevice> present = await audio.EnumerateAsync(token).ConfigureAwait(false);
-            if (!present.Any(device => string.Equals(device.Id, previousDeviceId, StringComparison.OrdinalIgnoreCase)))
+            if (!present.Any(device => AudioDeviceLists.SameId(device.Id, previousDeviceId)))
                 warn("The previous audio output is no longer available, so the current output was kept.");
-            else if (!string.Equals(await audio.GetDefaultIdAsync(token).ConfigureAwait(false), previousDeviceId, StringComparison.OrdinalIgnoreCase))
+            else if (!AudioDeviceLists.SameId(await audio.GetDefaultIdAsync(token).ConfigureAwait(false), previousDeviceId))
                 await audio.SetDefaultAsync(previousDeviceId, token).ConfigureAwait(false);
             if (observations is not null) await observations.SetPendingAudioRestoreAsync(null, token).ConfigureAwait(false);
             return true;

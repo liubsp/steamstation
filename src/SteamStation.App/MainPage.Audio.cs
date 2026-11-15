@@ -23,7 +23,7 @@ public sealed partial class MainPage
                 _settings = await _serializedStore.UpdateAsync(current => current with { Audio = edit(current.Audio) });
                 SetStatus("Audio output saved automatically.");
             }
-            catch (InvalidDataException exception) { SetStatus(exception.Message); }
+            catch (Exception exception) { SetStatus("Audio output could not be saved: " + exception.Message, false); }
             finally { _settingsSaveGate.Release(); }
             Render();
         }
@@ -59,7 +59,7 @@ public sealed partial class MainPage
                     SmallButton("Remove", true, () => EditAsync(settings => settings with { Priority = AudioDeviceLists.Remove(settings.Priority, device.Id) }))));
             }
 
-            IReadOnlyList<AudioChoice> choices = AudioDeviceLists.AddChoices(live ?? [], _settings.Audio.Known, priority);
+            IReadOnlyList<AudioChoice> choices = AudioDeviceLists.AddChoices(live, _settings.Audio.Known, priority);
             var picker = new ComboBox { Header = "Add a device", Width = 360, HorizontalAlignment = HorizontalAlignment.Left, PlaceholderText = choices.Count == 0 ? "No other devices available" : "Select a device", IsEnabled = choices.Count > 0 };
             foreach (AudioChoice choice in choices) picker.Items.Add(new ComboBoxItem { Content = choice.Label, Tag = choice });
             var add = new Button { Content = "Add", VerticalAlignment = VerticalAlignment.Bottom };
@@ -69,7 +69,7 @@ public sealed partial class MainPage
                 await EditAsync(settings => settings with
                 {
                     Priority = AudioDeviceLists.Append(settings.Priority, chosen.Device),
-                    Known = chosen.Connected ? AudioDeviceLists.Append(settings.Known, chosen.Device) : settings.Known,
+                    Known = chosen.Connected == true ? AudioDeviceLists.Append(settings.Known, chosen.Device) : settings.Known,
                 });
             };
             var refreshDevices = new Button { Content = "Refresh devices", VerticalAlignment = VerticalAlignment.Bottom };
