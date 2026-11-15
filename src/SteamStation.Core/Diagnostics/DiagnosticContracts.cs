@@ -6,7 +6,8 @@ public sealed record TransitionJournalEntry(
     string Stage,
     DateTimeOffset UpdatedAt,
     bool Completed,
-    string? RedactedDetail = null);
+    string? RedactedDetail = null,
+    string? FailureSummary = null);
 
 public interface ITransitionJournalStore
 {

@@ -1,4 +1,5 @@
 using SteamStation.Core.Configuration;
+using SteamStation.Core.Diagnostics;
 using Xunit;
 
 namespace SteamStation.Core.Tests;
@@ -65,4 +66,40 @@ public sealed class StatusPanelTests
         Assert.Equal(new StatusLine("Last switch", StatusSeverity.Ok, "Play mode ready"), Line(Configured(), "Last switch", success: "Play mode ready"));
         Assert.Equal(new StatusLine("Last switch", StatusSeverity.NotApplicable, "No switch yet"), Line(Configured(), "Last switch"));
     }
+
+    private static readonly DateTimeOffset Now = new(2026, 11, 15, 12, 0, 0, TimeSpan.Zero);
+
+    private static StatusLine Persisted(string intent, string stage, bool completed, TimeSpan age, string? detail = null, string? summary = null, string? failure = null, string? success = null) =>
+        StatusPanel.Build(new(Configured(), null, failure, success, null, new TransitionJournalEntry(Guid.NewGuid(), intent, stage, Now - age, completed, detail, summary), Now)).Single(line => line.Name == "Last switch");
+
+    [Fact]
+    public void LastSwitchFallsBackToTheJournalWithItsAge()
+    {
+        Assert.Equal(new StatusLine("Last switch", StatusSeverity.Ok, "Play mode ready, 12 min ago"), Persisted("Target", "Completed", true, TimeSpan.FromMinutes(12)));
+        Assert.Equal(new StatusLine("Last switch", StatusSeverity.Ok, "Desktop restored, just now"), Persisted("Desktop", "Completed", true, TimeSpan.FromSeconds(5)));
+        Assert.Equal("Desktop restored, 3 h ago", Persisted("Desktop", "Completed", true, TimeSpan.FromHours(3)).Text);
+        Assert.Equal("Desktop restored, 2 d ago", Persisted("Desktop", "Completed", true, TimeSpan.FromDays(2)).Text);
+    }
+
+    [Fact]
+    public void PersistedFailuresAreRedWithTheirReason()
+    {
+        Assert.Equal(new StatusLine("Last switch", StatusSeverity.Problem, "Play mode failed: the TV did not become ready. (4 min ago)"), Persisted("Target", "Failed", true, TimeSpan.FromMinutes(4), "raw", "Play mode failed: the TV did not become ready."));
+        Assert.Equal(new StatusLine("Last switch", StatusSeverity.Problem, "Return to desktop failed: boom (1 min ago)"), Persisted("Desktop", "Failed", true, TimeSpan.FromMinutes(1), "boom"));
+    }
+
+    [Fact]
+    public void AnInFlightJournalEntryIsShownAsInterrupted() =>
+        Assert.Equal(new StatusLine("Last switch", StatusSeverity.NotApplicable, "Interrupted: Play mode, 8 min ago"), Persisted("Target", "Starting", false, TimeSpan.FromMinutes(8)));
+
+    [Fact]
+    public void ALiveResultWinsOverTheJournal()
+    {
+        Assert.Equal("Play mode ready", Persisted("Desktop", "Failed", true, TimeSpan.FromMinutes(1), "x", success: "Play mode ready").Text);
+        Assert.Equal("Play mode failed: y.", Persisted("Desktop", "Completed", true, TimeSpan.FromMinutes(1), failure: "Play mode failed: y.").Text);
+    }
+
+    [Fact]
+    public void ASwitchInProgressIsReportedInsteadOfAStaleJournal() =>
+        Assert.Equal("Switching now", StatusPanel.Build(new(Configured(), null, null, null, null, new TransitionJournalEntry(Guid.NewGuid(), "Desktop", "Completed", Now, true), Now, true)).Single(line => line.Name == "Last switch").Text);
 }

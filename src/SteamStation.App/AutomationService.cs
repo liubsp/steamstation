@@ -42,12 +42,15 @@ internal sealed class AutomationService : IDisposable
             TransitionResult result;
             if (!TryCreateGraph(settings, out ProviderGraph? graph, out string? configurationError))
             {
-                if (mode == StationMode.Target) return new(false, mode, TransitionStage.Failed, configurationError!);
-                if (settings.Displays.CalibrationRequired || string.IsNullOrWhiteSpace(settings.Displays.TargetDisplayId)) return new(false, mode, TransitionStage.Failed, "Select a play screen before using Return to desktop.");
-                await _watcher.StopAsync().ConfigureAwait(false);
-                await _displays.SwitchAsync(StationMode.Desktop, settings.Displays.TargetDisplayId, next.Token).ConfigureAwait(false);
-                await AudioRestore.RestoreAsync(_audio, _observations, settings.Audio.PendingRestoreDeviceId, message => _notifier.Report(TransitionStage.RestoringDesktop, message), next.Token).ConfigureAwait(false);
-                result = new(true, StationMode.Desktop, TransitionStage.Completed, "Desktop restored. TV shutdown was skipped because device control is not configured.");
+                if (mode == StationMode.Target) result = new(false, mode, TransitionStage.Failed, configurationError!);
+                else if (settings.Displays.CalibrationRequired || string.IsNullOrWhiteSpace(settings.Displays.TargetDisplayId)) result = new(false, mode, TransitionStage.Failed, "Select a play screen before using Return to desktop.");
+                else
+                {
+                    await _watcher.StopAsync().ConfigureAwait(false);
+                    await _displays.SwitchAsync(StationMode.Desktop, settings.Displays.TargetDisplayId, next.Token).ConfigureAwait(false);
+                    await AudioRestore.RestoreAsync(_audio, _observations, settings.Audio.PendingRestoreDeviceId, message => _notifier.Report(TransitionStage.RestoringDesktop, message), next.Token).ConfigureAwait(false);
+                    result = new(true, StationMode.Desktop, TransitionStage.Completed, "Desktop restored. TV shutdown was skipped because device control is not configured.");
+                }
             }
             else
             {
@@ -56,11 +59,16 @@ internal sealed class AutomationService : IDisposable
                 using (var coordinator = new StationCoordinator(_displays, activeGraph.Power, activeGraph.Input, _notifier, _audio, _observations, _watcher))
                     result = await coordinator.RequestAsync(mode, settings, next.Token).ConfigureAwait(false);
             }
-            await _journal.SaveAsync(new(operationId, mode.ToString(), result.Stage.ToString(), DateTimeOffset.UtcNow, true, result.Message), CancellationToken.None).ConfigureAwait(false);
+            await SaveOutcomeAsync(operationId, mode, result).ConfigureAwait(false);
             return result;
         }
         catch (OperationCanceledException) when (next.IsCancellationRequested) { return TransitionResult.Interrupted(mode, token.IsCancellationRequested); }
-        catch (Exception exception) { return new(false, mode, TransitionStage.Failed, exception.Message, exception); }
+        catch (Exception exception)
+        {
+            var failed = new TransitionResult(false, mode, TransitionStage.Failed, exception.Message, exception);
+            try { await SaveOutcomeAsync(operationId, mode, failed).ConfigureAwait(false); } catch (Exception) { }
+            return failed;
+        }
         finally
         {
             _serial.Release();
@@ -68,6 +76,10 @@ internal sealed class AutomationService : IDisposable
             next.Dispose();
         }
     }
+
+    // A superseded request leaves the journal to the request that replaced it.
+    private Task SaveOutcomeAsync(Guid operationId, StationMode mode, TransitionResult result) =>
+        result.Superseded ? Task.CompletedTask : _journal.SaveAsync(new(operationId, mode.ToString(), result.Stage.ToString(), DateTimeOffset.UtcNow, true, result.Message, result.Success ? null : TransitionFailureText.Describe(mode, result)), CancellationToken.None);
 
     public async Task<InputResult> TestInputAsync(AppSettings settings, CancellationToken token = default)
     {

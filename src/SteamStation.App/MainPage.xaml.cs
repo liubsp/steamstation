@@ -31,6 +31,8 @@ public sealed partial class MainPage : Page, IDisposable
     private readonly AutomationService _automation;
     private readonly HealthMonitor _health;
     private readonly TrayStateController _trayState;
+    private readonly ITransitionJournalStore _journal;
+    private TransitionJournalEntry? _journalEntry;
     private bool? _playScreenConnected;
     private AppSettings _settings = new();
     private bool _pageDirty;
@@ -57,6 +59,7 @@ public sealed partial class MainPage : Page, IDisposable
         _serializedStore = services.GetRequiredService<SerializedSettingsStore>();
         _health = services.GetRequiredService<HealthMonitor>();
         _trayState = services.GetRequiredService<TrayStateController>();
+        _journal = services.GetRequiredService<ITransitionJournalStore>();
         ((App)Application.Current).StatusChanged += UpdateSetupStatus;
         Loaded += OnLoaded;
         Navigation.SelectedItem = Navigation.MenuItems.OfType<NavigationViewItem>().Single(item => Equals(item.Tag, "General"));
@@ -645,7 +648,7 @@ public sealed partial class MainPage : Page, IDisposable
 
     private void UpdateSetupStatus()
     {
-        IReadOnlyList<StatusLine> lines = StatusPanel.Build(new(_settings, _health.LatestResult, _trayState.FailureReason, _trayState.LastSwitchSuccess, _playScreenConnected));
+        IReadOnlyList<StatusLine> lines = StatusPanel.Build(new(_settings, _health.LatestResult, _trayState.FailureReason, _trayState.LastSwitchSuccess, _playScreenConnected, _journalEntry, null, _trayState.IsTransitioning));
         StatusList.Children.Clear();
         StatusList.Children.Add(new TextBlock { Text = "Status", FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextAlignment = TextAlignment.Right, Opacity = 0.7 });
         foreach (StatusLine line in lines)
@@ -675,6 +678,8 @@ public sealed partial class MainPage : Page, IDisposable
                 _playScreenConnected = (await _displays.EnumerateAsync()).Any(endpoint => endpoint.StableId == _settings.Displays.TargetDisplayId);
         }
         catch (Exception) { }
+        try { _journalEntry = await _journal.LoadAsync(); }
+        catch (Exception) { _journalEntry = null; }
         UpdateSetupStatus();
     }
 

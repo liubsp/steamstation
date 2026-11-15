@@ -1,4 +1,5 @@
 using SteamStation.Core.Configuration;
+using SteamStation.Core.Diagnostics;
 
 namespace SteamStation.Core;
 
@@ -7,7 +8,7 @@ public enum StatusSeverity { Ok, Attention, Problem, NotApplicable }
 public sealed record StatusLine(string Name, StatusSeverity Severity, string Text);
 
 /// <summary>Everything the settings page status list shows; the play screen flag is null when it could not be read.</summary>
-public sealed record StatusInputs(AppSettings Settings, HealthStatus? LatestHealth, string? SwitchFailure, string? LastSwitchSuccess, bool? PlayScreenConnected);
+public sealed record StatusInputs(AppSettings Settings, HealthStatus? LatestHealth, string? SwitchFailure, string? LastSwitchSuccess, bool? PlayScreenConnected, TransitionJournalEntry? Journal = null, DateTimeOffset? Now = null, bool Transitioning = false);
 
 public static class StatusPanel
 {
@@ -24,12 +25,34 @@ public static class StatusPanel
                 !haConfigured ? "Not configured" : detail is null ? "Not checked yet" : detail.Link switch { HomeAssistantLink.Connected => "Connected", HomeAssistantLink.TokenRejected => "Token rejected", _ => "Unreachable" }),
             TvRemote(tvConfigured, detail),
             PlayScreen(settings, input.PlayScreenConnected),
-            input.SwitchFailure is not null ? new("Last switch", StatusSeverity.Problem, input.SwitchFailure)
-                : input.LastSwitchSuccess is not null ? new("Last switch", StatusSeverity.Ok, input.LastSwitchSuccess)
-                : new("Last switch", StatusSeverity.NotApplicable, "No switch yet"),
+            LastSwitch(input),
         };
         return lines;
     }
+
+    // The live result of this run wins; after a restart the persisted journal entry stands in, with its age.
+    private static StatusLine LastSwitch(StatusInputs input)
+    {
+        if (input.SwitchFailure is not null) return new("Last switch", StatusSeverity.Problem, input.SwitchFailure);
+        if (input.LastSwitchSuccess is not null) return new("Last switch", StatusSeverity.Ok, input.LastSwitchSuccess);
+        if (input.Transitioning) return new("Last switch", StatusSeverity.NotApplicable, "Switching now");
+        if (input.Journal is not { } entry) return new("Last switch", StatusSeverity.NotApplicable, "No switch yet");
+
+        bool toPlay = entry.Intent == nameof(Automation.StationMode.Target);
+        string age = Age((input.Now ?? DateTimeOffset.UtcNow) - entry.UpdatedAt);
+        if (!entry.Completed) return new("Last switch", StatusSeverity.NotApplicable, $"Interrupted: {(toPlay ? "Play mode" : "Return to desktop")}, {age}");
+        if (entry.Stage == nameof(Automation.TransitionStage.Completed)) return new("Last switch", StatusSeverity.Ok, $"{(toPlay ? "Play mode ready" : "Desktop restored")}, {age}");
+        string reason = entry.FailureSummary ?? $"{(toPlay ? "Play mode failed" : "Return to desktop failed")}: {entry.RedactedDetail}".TrimEnd(':', ' ');
+        return new("Last switch", StatusSeverity.Problem, $"{reason} ({age})");
+    }
+
+    private static string Age(TimeSpan elapsed) => elapsed switch
+    {
+        { TotalMinutes: < 1 } => "just now",
+        { TotalMinutes: < 60 } => $"{(int)elapsed.TotalMinutes} min ago",
+        { TotalHours: < 24 } => $"{(int)elapsed.TotalHours} h ago",
+        _ => $"{(int)elapsed.TotalDays} d ago",
+    };
 
     private static StatusLine TvRemote(bool configured, HealthDetail? detail)
     {
