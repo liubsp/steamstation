@@ -34,7 +34,7 @@ internal sealed class AutomationService : IDisposable
         Guid operationId = Guid.NewGuid();
         try
         {
-            if (next.IsCancellationRequested) return new(false, mode, TransitionStage.Failed, "Superseded by a newer request.");
+            if (next.IsCancellationRequested) return TransitionResult.Interrupted(mode, token.IsCancellationRequested);
             AppSettings settings = await _settings.LoadAsync(next.Token).ConfigureAwait(false);
             await _journal.SaveAsync(new(operationId, mode.ToString(), TransitionStage.Starting.ToString(), DateTimeOffset.UtcNow, false), next.Token).ConfigureAwait(false);
             TransitionResult result;
@@ -56,7 +56,7 @@ internal sealed class AutomationService : IDisposable
             await _journal.SaveAsync(new(operationId, mode.ToString(), result.Stage.ToString(), DateTimeOffset.UtcNow, true, result.Message), CancellationToken.None).ConfigureAwait(false);
             return result;
         }
-        catch (OperationCanceledException) when (next.IsCancellationRequested) { return new(false, mode, TransitionStage.Failed, "Transition superseded or cancelled."); }
+        catch (OperationCanceledException) when (next.IsCancellationRequested) { return TransitionResult.Interrupted(mode, token.IsCancellationRequested); }
         catch (Exception exception) { return new(false, mode, TransitionStage.Failed, exception.Message, exception); }
         finally
         {

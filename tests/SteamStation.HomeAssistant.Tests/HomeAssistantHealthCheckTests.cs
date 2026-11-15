@@ -10,7 +10,7 @@ namespace SteamStation.HomeAssistant.Tests;
 public sealed class HomeAssistantHealthCheckTests
 {
     [Fact]
-    public async Task UnavailableAndUnknownEntitiesAreHealthyButMissingOnesAreNot()
+    public async Task UnavailableAndMissingEntitiesAreUnhealthyButUnknownIsNot()
     {
         using var transport = Create(request => request.RequestUri!.AbsolutePath switch
         {
@@ -19,11 +19,32 @@ public sealed class HomeAssistantHealthCheckTests
             "/api/states/media_player.tv" => Json(HttpStatusCode.OK, "{\"state\":\"unknown\"}"),
             _ => Json(HttpStatusCode.NotFound, "{}"),
         });
-        Assert.True((await HomeAssistantHealthCheck.CheckAsync(transport, ["remote.tv", "media_player.tv"], CancellationToken.None)).Healthy);
+        Assert.True((await HomeAssistantHealthCheck.CheckAsync(transport, ["media_player.tv"], CancellationToken.None)).Healthy);
 
-        HealthStatus missing = await HomeAssistantHealthCheck.CheckAsync(transport, ["remote.tv", "switch.gone"], CancellationToken.None);
+        HealthStatus unavailable = await HomeAssistantHealthCheck.CheckAsync(transport, ["media_player.tv", "remote.tv"], CancellationToken.None, "remote.tv");
+        Assert.False(unavailable.Healthy);
+        Assert.Equal("TV remote remote.tv is unavailable in Home Assistant", unavailable.Reason);
+        Assert.Equal(new HealthDetail(HomeAssistantLink.Connected, "remote.tv", "unavailable"), unavailable.Detail);
+
+        HealthStatus missing = await HomeAssistantHealthCheck.CheckAsync(transport, ["media_player.tv", "switch.gone"], CancellationToken.None, "switch.gone");
         Assert.False(missing.Healthy);
         Assert.Equal("Entity switch.gone was not found", missing.Reason);
+        Assert.True(missing.Detail!.TvMissing);
+    }
+
+    [Fact]
+    public async Task DetailCarriesTheTvStateFromTheRequestsAlreadyMade()
+    {
+        int stateRequests = 0;
+        using var transport = Create(request =>
+        {
+            if (request.RequestUri!.AbsolutePath != "/api/") stateRequests++;
+            return request.RequestUri.AbsolutePath == "/api/" ? Json(HttpStatusCode.OK, "{}") : Json(HttpStatusCode.OK, "{\"state\":\"off\"}");
+        });
+        HealthStatus result = await HomeAssistantHealthCheck.CheckAsync(transport, ["switch.tv", "remote.tv"], CancellationToken.None, "remote.tv");
+        Assert.True(result.Healthy);
+        Assert.Equal(new HealthDetail(HomeAssistantLink.Connected, "remote.tv", "off"), result.Detail);
+        Assert.Equal(2, stateRequests);
     }
 
     [Theory]
@@ -35,6 +56,7 @@ public sealed class HomeAssistantHealthCheckTests
         HealthStatus result = await HomeAssistantHealthCheck.CheckAsync(transport, ["remote.tv"], CancellationToken.None);
         Assert.False(result.Healthy);
         Assert.Equal("Home Assistant rejected the saved token", result.Reason);
+        Assert.Equal(HomeAssistantLink.TokenRejected, result.Detail!.Link);
     }
 
     [Fact]
@@ -48,6 +70,7 @@ public sealed class HomeAssistantHealthCheckTests
         {
             Assert.False(result.Healthy);
             Assert.Equal("Home Assistant is unreachable", result.Reason);
+            Assert.Equal(HomeAssistantLink.Unreachable, result.Detail!.Link);
         }
     }
 

@@ -6,7 +6,23 @@ namespace SteamStation.Core.Automation;
 
 public enum StationMode { Desktop, Target }
 public enum TransitionStage { Starting, PoweringOn, SelectingInput, SwitchingDisplay, ApplyingQuality, ParkingPointer, RestoringDesktop, PoweringOff, Completed, Failed }
-public sealed record TransitionResult(bool Success, StationMode Mode, TransitionStage Stage, string Message, Exception? Error = null);
+public sealed record TransitionResult(bool Success, StationMode Mode, TransitionStage Stage, string Message, Exception? Error = null, bool Superseded = false)
+{
+    /// <summary>A request interrupted by cancellation: superseded when a newer request took over, a plain cancellation when the caller cancelled.</summary>
+    public static TransitionResult Interrupted(StationMode mode, bool cancelledByCaller) => cancelledByCaller
+        ? new(false, mode, TransitionStage.Failed, "The transition was cancelled.")
+        : new(false, mode, TransitionStage.Failed, "Superseded by a newer request.", Superseded: true);
+}
+
+/// <summary>The TV did not reach the wanted power state; <see cref="State"/> is the last state Home Assistant reported.</summary>
+public class TvPowerException(bool poweringOn, string? state, string message) : InvalidOperationException(message)
+{
+    public bool PoweringOn { get; } = poweringOn;
+    public string? State { get; } = state;
+}
+
+/// <summary>Return to desktop restored the display, but the TV could not be confirmed off.</summary>
+public sealed class TvShutdownUnverifiedException(string? state, string message) : TvPowerException(false, state, message);
 
 public interface IDisplayController
 {
@@ -68,14 +84,14 @@ public sealed class StationCoordinator : IDisposable
         await _serial.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (!ReferenceEquals(_transition, next)) return new(false, CurrentMode, TransitionStage.Failed, "Superseded by a newer request.");
+            if (!ReferenceEquals(_transition, next)) return TransitionResult.Interrupted(CurrentMode, cancellationToken.IsCancellationRequested);
             return requested == StationMode.Target
                 ? await EnterAsync(settings, next.Token).ConfigureAwait(false)
                 : await LeaveAsync(settings, next.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (next.IsCancellationRequested)
         {
-            return new(false, CurrentMode, TransitionStage.Failed, "Transition superseded or cancelled.");
+            return TransitionResult.Interrupted(CurrentMode, cancellationToken.IsCancellationRequested);
         }
         catch (Exception exception)
         {
@@ -98,7 +114,7 @@ public sealed class StationCoordinator : IDisposable
             Report(TransitionStage.PoweringOn, "Turning on the TV.");
             powered = true;
             PowerResult power = await _power.TurnOnAsync(token).ConfigureAwait(false);
-            if (!power.Success) throw new InvalidOperationException(power.Error ?? "TV power-on could not be verified.");
+            if (!power.Success) throw new TvPowerException(true, power.State, power.Error ?? "TV power-on could not be verified.");
             if (settings.Timings.InputSettleSeconds > 0)
                 await Task.Delay(TimeSpan.FromSeconds(settings.Timings.InputSettleSeconds), token).ConfigureAwait(false);
             Report(TransitionStage.SelectingInput, "Selecting the configured input.");
@@ -144,7 +160,7 @@ public sealed class StationCoordinator : IDisposable
             result = await _power.TurnOffAsync(token).ConfigureAwait(false);
             if (!result.Success && attempt < 2) await Task.Delay(TimeSpan.FromSeconds(Math.Max(1, settings.Timings.PowerOffRetrySeconds)), token).ConfigureAwait(false);
         }
-        if (!result.Success) throw new InvalidOperationException(result.Error ?? "The desktop was restored, but TV shutdown could not be verified after three attempts.");
+        if (!result.Success) throw new TvShutdownUnverifiedException(result.State, result.Error ?? "TV shutdown could not be verified after three attempts.");
         Report(TransitionStage.Completed, "Desktop restored and TV is off.");
         return new(true, CurrentMode, TransitionStage.Completed, "Desktop restored and TV is off.");
     }

@@ -1,6 +1,11 @@
 namespace SteamStation.Core;
 
-public sealed record HealthStatus(bool Healthy, string? Reason = null);
+public enum HomeAssistantLink { Connected, Unreachable, TokenRejected }
+
+/// <summary>What one check observed: the Home Assistant link and the TV entity state (null when it was not read; <see cref="TvMissing"/> when Home Assistant does not know the entity).</summary>
+public sealed record HealthDetail(HomeAssistantLink Link, string? TvEntityId = null, string? TvState = null, bool TvMissing = false);
+
+public sealed record HealthStatus(bool Healthy, string? Reason = null, HealthDetail? Detail = null);
 
 public interface IHealthCheck
 {
@@ -16,6 +21,7 @@ public sealed class HealthMonitor
     private readonly Func<bool> _isTransitionRunning;
     private readonly Func<Task<bool>> _isConfigured;
     private readonly TimeSpan _timeout;
+    private int _running;
     private int _failures;
 
     public HealthMonitor(IHealthCheck check, IAppLogger logger, Func<bool> isTransitionRunning, Func<Task<bool>> isConfigured, TimeSpan? timeout = null)
@@ -28,7 +34,12 @@ public sealed class HealthMonitor
     }
 
     public HealthStatus Status { get; private set; } = new(true);
+    /// <summary>The latest completed check as observed, before the two-failure rule; null until one completes.</summary>
+    public HealthStatus? LatestResult { get; private set; }
+    public DateTimeOffset? LatestResultAt { get; private set; }
     public event Action<HealthStatus>? Changed;
+    /// <summary>Raised after every completed check, even when <see cref="Status"/> did not change.</summary>
+    public event Action<HealthStatus>? ResultUpdated;
 
     public async Task RunAsync(TimeSpan interval, CancellationToken cancellationToken)
     {
@@ -45,7 +56,21 @@ public sealed class HealthMonitor
         catch (Exception) when (cancellationToken.IsCancellationRequested) { }
     }
 
-    public async Task CheckOnceAsync(CancellationToken cancellationToken)
+    /// <summary>Runs one check unless another is already running or a transition is in progress.</summary>
+    public Task CheckOnceAsync(CancellationToken cancellationToken) => CheckOnceAsync(_timeout, cancellationToken);
+
+    /// <summary>Checks only when no result is newer than <paramref name="maxAge"/>.</summary>
+    public Task CheckIfStaleAsync(TimeSpan maxAge, TimeSpan timeout, CancellationToken cancellationToken) =>
+        LatestResultAt is { } at && DateTimeOffset.UtcNow - at < maxAge ? Task.CompletedTask : CheckOnceAsync(timeout, cancellationToken);
+
+    private async Task CheckOnceAsync(TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        if (Interlocked.Exchange(ref _running, 1) == 1) return;
+        try { await CheckCoreAsync(timeout, cancellationToken).ConfigureAwait(false); }
+        finally { Volatile.Write(ref _running, 0); }
+    }
+
+    private async Task CheckCoreAsync(TimeSpan timeout, CancellationToken cancellationToken)
     {
         if (_isTransitionRunning()) return;
         if (!await _isConfigured().ConfigureAwait(false))
@@ -57,18 +82,21 @@ public sealed class HealthMonitor
 
         HealthStatus result;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        deadline.CancelAfter(_timeout);
+        deadline.CancelAfter(timeout);
         try { result = await _check.CheckAsync(deadline.Token).ConfigureAwait(false); }
-        catch (Exception) when (!cancellationToken.IsCancellationRequested) { result = new HealthStatus(false, UnreachableReason); }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested) { result = new HealthStatus(false, UnreachableReason, new HealthDetail(HomeAssistantLink.Unreachable)); }
 
         if (_isTransitionRunning()) return;
+        LatestResult = result;
+        LatestResultAt = DateTimeOffset.UtcNow;
+        ResultUpdated?.Invoke(result);
         if (result.Healthy)
         {
             _failures = 0;
             Apply(new HealthStatus(true));
         }
         else if (++_failures >= FailuresBeforeUnhealthy)
-            Apply(new HealthStatus(false, result.Reason ?? UnreachableReason));
+            Apply(result with { Reason = result.Reason ?? UnreachableReason });
     }
 
     private void Apply(HealthStatus status)

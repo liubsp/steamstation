@@ -33,6 +33,26 @@ public sealed class CoordinatorReliabilityTests
         Assert.False((await enter).Success); Assert.True((await leave).Success); Assert.Equal(1, display.MaximumConcurrent);
     }
 
+    [Fact]
+    public async Task SupersededTransitionIsFlaggedAndALaterFailureIsNot()
+    {
+        var calls = new List<string>(); var display = new BlockingDisplay(calls); using var coordinator = new StationCoordinator(display, new Power(calls), new FailingInput(calls, succeeds: true), new Notifier());
+        Task<TransitionResult> enter = coordinator.RequestAsync(StationMode.Target, Settings());
+        await display.Started.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        Task<TransitionResult> leave = coordinator.RequestAsync(StationMode.Desktop, Settings());
+        Assert.True((await enter).Superseded);
+        Assert.False((await leave).Superseded);
+    }
+
+    [Fact]
+    public async Task UnverifiedShutdownAfterTheDesktopIsRestoredHasATypedError()
+    {
+        var calls = new List<string>(); using var coordinator = new StationCoordinator(new Display(calls), new Power(calls, failOff: true), new FailingInput(calls), new Notifier());
+        TransitionResult result = await coordinator.RequestAsync(StationMode.Desktop, Settings() with { Timings = new() { PowerOffRetrySeconds = 0 } });
+        Assert.IsType<TvShutdownUnverifiedException>(result.Error);
+        Assert.False(result.Superseded);
+    }
+
     private static AppSettings Settings() => new() { Displays = new() { DesktopDisplayId = "desk", TargetDisplayId = "play", CalibrationRequired = false }, Timings = new() { InputSettleSeconds = 0, PowerOffRetrySeconds = 1 } };
     private sealed class Display(List<string> calls) : IDisplayController
     {

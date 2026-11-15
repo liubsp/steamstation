@@ -112,6 +112,39 @@ public sealed class HealthMonitorTests
         Assert.Equal(2, logger.Events.Count);
     }
 
+    [Fact]
+    public async Task LatestResultIsPublishedForEveryCheckEvenBeforeTheAggregateFlips()
+    {
+        var (monitor, _, changes) = Create(Bad, Good);
+        var updates = new List<HealthStatus>();
+        monitor.ResultUpdated += updates.Add;
+        Assert.Null(monitor.LatestResult);
+        await monitor.CheckOnceAsync(CancellationToken.None);
+        Assert.Equal(Bad, monitor.LatestResult);
+        Assert.True(monitor.Status.Healthy);
+        await monitor.CheckOnceAsync(CancellationToken.None);
+        Assert.Equal([Bad, Good], updates);
+        Assert.Empty(changes);
+    }
+
+    [Fact]
+    public async Task StaleCheckRunsOnlyWithoutAFreshResultAndNeverOverlapsARunningCheck()
+    {
+        var release = new TaskCompletionSource<HealthStatus>();
+        var check = new ScriptedCheck(_ => release.Task);
+        var monitor = new HealthMonitor(check, new RecordingLogger(), () => false, () => Task.FromResult(true));
+        Task running = monitor.CheckOnceAsync(CancellationToken.None);
+        await monitor.CheckIfStaleAsync(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(10), CancellationToken.None);
+        Assert.Equal(1, check.Calls);
+        release.SetResult(Good);
+        await running;
+
+        await monitor.CheckIfStaleAsync(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(10), CancellationToken.None);
+        Assert.Equal(1, check.Calls);
+        await monitor.CheckIfStaleAsync(TimeSpan.Zero, TimeSpan.FromSeconds(10), CancellationToken.None);
+        Assert.Equal(2, check.Calls);
+    }
+
     private static (HealthMonitor Monitor, RecordingLogger Logger, List<HealthStatus> Changes) Create(params HealthStatus[] results)
     {
         var queue = new Queue<HealthStatus>(results);

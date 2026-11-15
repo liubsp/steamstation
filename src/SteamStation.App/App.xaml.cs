@@ -93,6 +93,10 @@ public partial class App : Application, IDisposable
             _window = new MainWindow(_services.GetRequiredService<ApplicationLifetime>());
             _tray = new TrayIconService(WindowNative.GetWindowHandle(_window), Dispatch, logger);
             _tray.Start();
+            _services.GetRequiredService<AppAutomationNotifier>().Changed += (_, message, isError) => _dispatcher?.TryEnqueue(() =>
+            {
+                if (!isError && _services.GetRequiredService<TrayStateController>().IsTransitioning) UpdateTray(message);
+            });
             logger.Info("ApplicationStarted");
             AppSettings settings = await _services.GetRequiredService<ISettingsStore>().LoadAsync();
             if (settings.General.MonitorSteamAutomatically && !IsSetupReady(settings))
@@ -177,7 +181,7 @@ public partial class App : Application, IDisposable
                 _dispatcher?.TryEnqueue(() =>
                 {
                     ApplicationVisualState detected = change.State == TriggerStableState.Active ? ApplicationVisualState.TargetActive : ApplicationVisualState.Desktop;
-                    _services.GetRequiredService<TrayStateController>().Set(detected);
+                    _services.GetRequiredService<TrayStateController>().SetDetected(detected);
                     UpdateTray(change.State == TriggerStableState.Active ? "Steam Big Picture active" : "Steam Big Picture inactive");
                     StationMode mode = change.State == TriggerStableState.Active ? StationMode.Target : StationMode.Desktop;
                     if (_manualMode == mode && DateTimeOffset.UtcNow < _manualModeSuppressUntil) return;
@@ -186,7 +190,16 @@ public partial class App : Application, IDisposable
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
-        catch (Exception exception) { _services.GetRequiredService<IAppLogger>().LogError("SteamMonitorFailed", exception); }
+        catch (Exception exception)
+        {
+            _services.GetRequiredService<IAppLogger>().LogError("SteamMonitorFailed", exception);
+            _dispatcher?.TryEnqueue(() =>
+            {
+                const string reason = "Steam monitoring stopped unexpectedly: open Diagnostics for details.";
+                _services.GetRequiredService<TrayStateController>().ReportFault(reason);
+                UpdateTray(reason);
+            });
+        }
     }
     private void Dispatch(ApplicationCommand command)
     {
@@ -252,29 +265,52 @@ public partial class App : Application, IDisposable
     }
     private async Task RunAutomationAsync(StationMode mode)
     {
-        _services.GetRequiredService<TrayStateController>().Set(ApplicationVisualState.Transition);
+        TrayStateController controller = _services.GetRequiredService<TrayStateController>();
+        long transition = controller.BeginTransition();
         UpdateTray(mode == StationMode.Target ? "Entering play mode" : "Returning to desktop");
         _window?.UpdateMessage(mode == StationMode.Target ? "Entering Play mode..." : "Entering Desktop mode...");
         TransitionResult result = await _services.GetRequiredService<AutomationService>().RequestAsync(mode);
+        // A newer request owns the tray and the window message now.
+        if (result.Superseded || !controller.IsCurrent(transition)) return;
+        string? warning = null;
         if (result.Success)
         {
             await _services.GetRequiredService<SerializedSettingsStore>().UpdateAsync(verified => verified with { Control = verified.Control with { ConnectionVerified = true, PowerVerified = true }, Input = verified.Input with { SelectionVerified = true } });
             if (_window is not null) await _window.RefreshSetupStatusAsync();
+            if (mode == StationMode.Target && !await SteamBigPictureWindowActivator.MaximizeAndFocusAsync(TimeSpan.FromSeconds(15)))
+                warning = "Play mode is ready, but Steam Big Picture could not be brought to the front.";
+            if (!controller.IsCurrent(transition)) return;
         }
-        if (result.Success && mode == StationMode.Target && !await SteamBigPictureWindowActivator.MaximizeAndFocusAsync(TimeSpan.FromSeconds(15)))
-            result = new(false, mode, TransitionStage.Failed, "Play mode is active, but Steam Big Picture could not be maximized and focused.");
-        TrayStateController controller = _services.GetRequiredService<TrayStateController>();
-        if (result.Success) controller.CompleteTransition(mode == StationMode.Target ? ApplicationVisualState.TargetActive : ApplicationVisualState.Desktop);
-        else controller.Set(ApplicationVisualState.Error);
-        UpdateTray(result.Message);
-        _window?.UpdateMessage(result.Message);
+        string message;
+        if (result.Success)
+        {
+            controller.CompleteTransition(transition, mode == StationMode.Target ? ApplicationVisualState.TargetActive : ApplicationVisualState.Desktop);
+            message = warning ?? result.Message;
+        }
+        else
+        {
+            message = TransitionFailureText.Describe(mode, result);
+            controller.FailTransition(transition, message);
+            _services.GetRequiredService<IAppLogger>().Info("TransitionFailed", result.Message);
+        }
+        UpdateTray(message);
+        _window?.UpdateMessage(message);
+    }
+
+    internal event Action? StatusChanged;
+
+    internal async Task EnsureFreshHealthAsync()
+    {
+        try { await _services.GetRequiredService<HealthMonitor>().CheckIfStaleAsync(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(10), _services.GetRequiredService<ApplicationLifetime>().Stopping); }
+        catch (Exception exception) when (exception is not OperationCanceledException) { _services.GetRequiredService<IAppLogger>().LogError("HealthCheckFailed", exception); }
     }
 
     private void UpdateTray(string? message = null)
     {
         if (message is not null) _trayMessage = message;
         TrayStateController controller = _services.GetRequiredService<TrayStateController>();
-        _tray?.Update(controller.Effective, _trayMessage, controller.HealthReason);
+        _tray?.Update(controller.Effective, _trayMessage, controller.FailureReason, controller.HealthReason);
+        StatusChanged?.Invoke();
     }
 
     private void StartHealthMonitoring()
@@ -285,6 +321,7 @@ public partial class App : Application, IDisposable
             _services.GetRequiredService<TrayStateController>().SetHealth(status);
             UpdateTray();
         });
+        monitor.ResultUpdated += _ => _dispatcher?.TryEnqueue(() => StatusChanged?.Invoke());
         _healthMonitorTask = monitor.RunAsync(HealthCheckInterval, _services.GetRequiredService<ApplicationLifetime>().Stopping);
     }
 
@@ -322,8 +359,8 @@ public partial class App : Application, IDisposable
     {
         _services.GetRequiredService<IAppLogger>().LogError("UiUnhandledException", args.Exception);
         args.Handled = true;
-        _services.GetRequiredService<TrayStateController>().Set(ApplicationVisualState.Error);
-        UpdateTray("Unexpected error - open diagnostics");
+        _services.GetRequiredService<TrayStateController>().ReportFault("Unexpected error: open Diagnostics for details.");
+        UpdateTray("Unexpected error: open Diagnostics for details.");
     }
 
     private void OnUnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs args)

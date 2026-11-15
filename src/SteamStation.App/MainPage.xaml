@@ -24,11 +24,7 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <TextBlock x:Name="Heading" Text="General" FontSize="20" FontWeight="SemiBold" />
-                    <StackPanel Grid.Column="1" Width="300" MinHeight="54" HorizontalAlignment="Right">
-                        <TextBlock x:Name="SetupPlayStatusText" FontSize="12" TextWrapping="Wrap" TextAlignment="Right" />
-                        <TextBlock x:Name="SetupHomeAssistantStatusText" FontSize="12" TextWrapping="Wrap" TextAlignment="Right" />
-                        <TextBlock x:Name="SetupControlStatusText" FontSize="12" TextWrapping="Wrap" TextAlignment="Right" />
-                    </StackPanel>
+                    <StackPanel x:Name="StatusList" Grid.Column="1" Width="300" MinHeight="96" HorizontalAlignment="Right" />
                 </Grid>
                 <TextBlock x:Name="Description" FontSize="13" TextWrapping="Wrap" Opacity="0.75" />
                 <StackPanel x:Name="FormPanel" Spacing="8" Margin="0,8,0,0" />

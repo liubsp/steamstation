@@ -3,6 +3,8 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.Win32;
 using System.Text.Json;
+using SteamStation.Core;
+using SteamStation.Core.Audio;
 using SteamStation.Core.Configuration;
 using SteamStation.Core.Automation;
 using SteamStation.Core.Diagnostics;
@@ -27,6 +29,11 @@ public sealed partial class MainPage : Page, IDisposable
     private readonly SteamMonitorStatus _steamStatus;
     private readonly IDisplayController _displays;
     private readonly AutomationService _automation;
+    private readonly HealthMonitor _health;
+    private readonly TrayStateController _trayState;
+    private readonly IAudioOutputController _audioOutput;
+    private bool? _playScreenConnected;
+    private bool? _pinnedAudioConnected;
     private AppSettings _settings = new();
     private bool _pageDirty;
     private bool _suppressNavigation;
@@ -50,6 +57,10 @@ public sealed partial class MainPage : Page, IDisposable
         _displays = services.GetRequiredService<IDisplayController>();
         _automation = services.GetRequiredService<AutomationService>();
         _serializedStore = services.GetRequiredService<SerializedSettingsStore>();
+        _health = services.GetRequiredService<HealthMonitor>();
+        _trayState = services.GetRequiredService<TrayStateController>();
+        _audioOutput = services.GetRequiredService<IAudioOutputController>();
+        ((App)Application.Current).StatusChanged += UpdateSetupStatus;
         Loaded += OnLoaded;
         Navigation.SelectedItem = Navigation.MenuItems.OfType<NavigationViewItem>().Single(item => Equals(item.Tag, "General"));
     }
@@ -61,7 +72,7 @@ public sealed partial class MainPage : Page, IDisposable
     public void ShowMessage(string message) => SetStatus(message);
     public async Task RefreshSetupStatusAsync() { _settings = await _settingsStore.LoadAsync(); UpdateSetupStatus(); }
 
-    public void Dispose() { _settingsSaveGate.Dispose(); _pageGate.Dispose(); }
+    public void Dispose() { ((App)Application.Current).StatusChanged -= UpdateSetupStatus; _settingsSaveGate.Dispose(); _pageGate.Dispose(); }
 
     // Builds each page without showing it and returns the tallest content height in DIPs at the given width; page builds that talk to Home Assistant are skipped while measuring.
     public async Task<double> MeasureTallestPageAsync(double width)
@@ -142,6 +153,7 @@ public sealed partial class MainPage : Page, IDisposable
         FormPanel.Children.Clear();
         StatusText.Text = string.Empty;
         UpdateSetupStatus();
+        if (!_measuring) _ = RefreshLocalStatusAsync();
         switch (tag)
         {
             case "General": ShowGeneral(); break;
@@ -636,16 +648,52 @@ public sealed partial class MainPage : Page, IDisposable
 
     private void UpdateSetupStatus()
     {
-        bool playReady = !string.IsNullOrWhiteSpace(_settings.Displays.TargetDisplayId) && !_settings.Displays.CalibrationRequired;
-        bool apiReady = !string.IsNullOrWhiteSpace(_settings.Control.BaseUrl) && _settings.Control.ConnectionVerified;
-        bool controlConfigured = !string.IsNullOrWhiteSpace(_settings.Input.RemoteEntityId);
-        bool controlReady = controlConfigured && _settings.Control.PowerVerified && _settings.Input.SelectionVerified;
-        SetInlineStatus(SetupPlayStatusText, playReady ? "Play screen selected" : "Play screen not selected", playReady);
-        SetInlineStatus(SetupHomeAssistantStatusText, apiReady ? "Home Assistant verified" : "Home Assistant not verified", apiReady);
-        string controlText = !controlConfigured ? "Power and HDMI not configured" : $"Power {(_settings.Control.PowerVerified ? "verified" : "not verified")} • HDMI {(_settings.Input.SelectionVerified ? "verified" : "not verified")}";
-        SetInlineStatus(SetupControlStatusText, controlText, controlReady);
+        IReadOnlyList<StatusLine> lines = StatusPanel.Build(new(_settings, _health.LatestResult, _trayState.FailureReason, _trayState.LastSwitchSuccess, _playScreenConnected, _pinnedAudioConnected));
+        StatusList.Children.Clear();
+        StatusList.Children.Add(new TextBlock { Text = "Status", FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextAlignment = TextAlignment.Right, Opacity = 0.7 });
+        foreach (StatusLine line in lines)
+        {
+            var text = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Right };
+            text.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = "● ", Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(StatusColor(line.Severity)) });
+            text.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = $"{line.Name}: {line.Text}" });
+            StatusList.Children.Add(text);
+        }
     }
 
+    private static global::Windows.UI.Color StatusColor(StatusSeverity severity) => severity switch
+    {
+        StatusSeverity.Ok => Microsoft.UI.Colors.ForestGreen,
+        StatusSeverity.Attention => Microsoft.UI.Colors.DarkOrange,
+        StatusSeverity.Problem => Microsoft.UI.Colors.Red,
+        _ => Microsoft.UI.Colors.Gray,
+    };
+
+    // Whether the play screen and a pinned audio device are connected comes from local enumeration, never from Home Assistant.
+    private async Task RefreshLocalStatusAsync()
+    {
+        _playScreenConnected = null;
+        _pinnedAudioConnected = null;
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(_settings.Displays.TargetDisplayId))
+                _playScreenConnected = (await _displays.EnumerateAsync()).Any(endpoint => endpoint.StableId == _settings.Displays.TargetDisplayId);
+        }
+        catch (Exception) { }
+        try
+        {
+            if (_settings.Audio.Priority.Count > 0)
+                _pinnedAudioConnected = AudioOutputPlanner.ChoosePinned(_settings.Audio.Priority, await _audioOutput.EnumerateAsync(CancellationToken.None)) is not null;
+        }
+        catch (Exception) { }
+        UpdateSetupStatus();
+    }
+
+    public async Task OnSettingsOpenedAsync()
+    {
+        UpdateSetupStatus();
+        _ = RefreshLocalStatusAsync();
+        await ((App)Application.Current).EnsureFreshHealthAsync();
+    }
     private async Task<bool> SaveSettingsAsync(string successMessage)
     {
         await _settingsSaveGate.WaitAsync();

@@ -39,6 +39,7 @@ internal sealed class TrayIconService : IDisposable
     private bool _started;
     private ApplicationVisualState _state = ApplicationVisualState.Desktop;
     private string _lastResult = "Ready";
+    private string? _failureReason;
     private string? _healthReason;
     private bool _automaticMonitoringEnabled;
 
@@ -91,10 +92,11 @@ internal sealed class TrayIconService : IDisposable
         _desktopIcon = _targetIcon = _transitionIcon = _errorIcon = IntPtr.Zero;
     }
 
-    public void Update(ApplicationVisualState state, string lastResult, string? healthReason = null)
+    public void Update(ApplicationVisualState state, string lastResult, string? failureReason = null, string? healthReason = null)
     {
         _state = state;
         _lastResult = lastResult;
+        _failureReason = failureReason;
         _healthReason = healthReason;
         if (_started) AddOrUpdate(NimModify);
     }
@@ -110,7 +112,8 @@ internal sealed class TrayIconService : IDisposable
 
     private string TipText()
     {
-        string tip = _healthReason is not null && _state == ApplicationVisualState.Error ? $"SteamStation — {_healthReason}" : $"SteamStation — {_state}: {_lastResult}";
+        string? reason = _failureReason ?? _healthReason;
+        string tip = reason is not null && _state == ApplicationVisualState.Error ? $"SteamStation — {reason}" : $"SteamStation — {_state}: {_lastResult}";
         return tip[..Math.Min(127, tip.Length)];
     }
 
@@ -165,6 +168,7 @@ internal sealed class TrayIconService : IDisposable
         if (menu == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error());
         try
         {
+            if (_failureReason is not null) AppendMenu(menu, MfString | MfDisabled, 0, _failureReason);
             if (_healthReason is not null) AppendMenu(menu, MfString | MfDisabled, 0, _healthReason);
             AppendMenu(menu, MfString | MfDisabled, 0, $"{_state} — {_lastResult}");
             AppendMenu(menu, MfSeparator, 0, null);

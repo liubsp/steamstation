@@ -6,19 +6,20 @@ namespace SteamStation.Core.Tests;
 public sealed class TrayStateControllerTests
 {
     [Fact]
-    public void TracksLatestVisualState()
+    public void TransitionSettlesIntoTheRequestedState()
     {
         var controller = new TrayStateController();
-        Assert.Equal(ApplicationVisualState.TargetActive, controller.Set(ApplicationVisualState.TargetActive));
-        Assert.Equal(ApplicationVisualState.Transition, controller.Set(ApplicationVisualState.Transition));
-        Assert.Equal(ApplicationVisualState.Desktop, controller.CompleteTransition(ApplicationVisualState.Desktop));
+        controller.SetDetected(ApplicationVisualState.TargetActive);
+        long transition = controller.BeginTransition();
+        Assert.Equal(ApplicationVisualState.Transition, controller.Effective);
+        Assert.Equal(ApplicationVisualState.Desktop, controller.CompleteTransition(transition, ApplicationVisualState.Desktop));
     }
 
     [Fact]
     public void HealthIssueShowsErrorAndRecoveryRestoresTheBaseState()
     {
         var controller = new TrayStateController();
-        controller.Set(ApplicationVisualState.TargetActive);
+        controller.SetDetected(ApplicationVisualState.TargetActive);
         controller.SetHealth(new HealthStatus(false, "Home Assistant is unreachable"));
         Assert.Equal(ApplicationVisualState.Error, controller.Effective);
         Assert.Equal("Home Assistant is unreachable", controller.HealthReason);
@@ -33,28 +34,51 @@ public sealed class TrayStateControllerTests
     {
         var controller = new TrayStateController();
         controller.SetHealth(new HealthStatus(false, "x"));
-        Assert.Equal(ApplicationVisualState.Transition, controller.Set(ApplicationVisualState.Transition));
-        Assert.Equal(ApplicationVisualState.Error, controller.CompleteTransition(ApplicationVisualState.Desktop));
+        long transition = controller.BeginTransition();
+        Assert.Equal(ApplicationVisualState.Transition, controller.Effective);
+        Assert.Equal(ApplicationVisualState.Error, controller.CompleteTransition(transition, ApplicationVisualState.Desktop));
         controller.SetHealth(new HealthStatus(true));
         Assert.Equal(ApplicationVisualState.Desktop, controller.Effective);
     }
 
     [Fact]
-    public void TransitionErrorSurvivesHealthRecoveryUntilASuccessfulTransition()
+    public void FailureKeepsItsReasonThroughHealthRecoveryAndDetectionUntilASuccessfulTransition()
     {
         var controller = new TrayStateController();
-        controller.Set(ApplicationVisualState.Desktop);
-        controller.Set(ApplicationVisualState.Transition);
-        Assert.Equal(ApplicationVisualState.Error, controller.Set(ApplicationVisualState.Error));
+        Assert.Equal(ApplicationVisualState.Error, controller.FailTransition(controller.BeginTransition(), "Play mode failed: x."));
+        Assert.Equal("Play mode failed: x.", controller.FailureReason);
 
         controller.SetHealth(new HealthStatus(false, "x"));
         controller.SetHealth(new HealthStatus(true));
+        controller.SetDetected(ApplicationVisualState.TargetActive);
         Assert.Equal(ApplicationVisualState.Error, controller.Effective);
 
-        controller.Set(ApplicationVisualState.TargetActive);
-        Assert.Equal(ApplicationVisualState.Error, controller.Effective);
+        Assert.Equal(ApplicationVisualState.TargetActive, controller.CompleteTransition(controller.BeginTransition(), ApplicationVisualState.TargetActive));
+        Assert.Null(controller.FailureReason);
+    }
 
-        controller.Set(ApplicationVisualState.Transition);
-        Assert.Equal(ApplicationVisualState.TargetActive, controller.CompleteTransition(ApplicationVisualState.TargetActive));
+    [Fact]
+    public void AnOlderTransitionCannotEndOrFailANewerOne()
+    {
+        var controller = new TrayStateController();
+        long older = controller.BeginTransition();
+        long newer = controller.BeginTransition();
+
+        Assert.Equal(ApplicationVisualState.Transition, controller.FailTransition(older, "old"));
+        Assert.Equal(ApplicationVisualState.Transition, controller.CompleteTransition(older, ApplicationVisualState.Desktop));
+        Assert.True(controller.IsTransitioning);
+        Assert.Null(controller.FailureReason);
+
+        Assert.Equal(ApplicationVisualState.Desktop, controller.CompleteTransition(newer, ApplicationVisualState.Desktop));
+    }
+
+    [Fact]
+    public void DetectingSteamDuringATransitionDoesNotEndIt()
+    {
+        var controller = new TrayStateController();
+        long transition = controller.BeginTransition();
+        controller.SetDetected(ApplicationVisualState.Desktop);
+        Assert.True(controller.IsTransitioning);
+        Assert.True(controller.IsCurrent(transition));
     }
 }

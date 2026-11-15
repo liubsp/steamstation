@@ -41,6 +41,7 @@ public sealed partial class MainWindow : Window
         if (_lifetime.IsStopping) return;
         AppWindow.Show();
         Activate();
+        if (RootFrame.Content is MainPage page) await page.OnSettingsOpenedAsync();
     }
 
     public async void ShowDiagnostics()

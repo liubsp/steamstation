@@ -11,33 +11,64 @@ public enum ApplicationVisualState
 public sealed class TrayStateController
 {
     private ApplicationVisualState _base = ApplicationVisualState.Desktop;
+    private long _latestTransition;
     private bool _transitioning;
-    private bool _transitionError;
+    private string? _failure;
+    private string? _lastSuccess;
     private HealthStatus _health = new(true);
 
     public ApplicationVisualState Effective =>
         _transitioning ? ApplicationVisualState.Transition :
-        _transitionError || !_health.Healthy ? ApplicationVisualState.Error :
+        _failure is not null || !_health.Healthy ? ApplicationVisualState.Error :
         _base;
 
     public bool IsTransitioning => _transitioning;
+    public HealthStatus Health => _health;
     public string? HealthReason => _health.Healthy ? null : _health.Reason;
+    public string? FailureReason => _failure;
+    public string? LastSwitchSuccess => _lastSuccess;
 
-    public ApplicationVisualState Set(ApplicationVisualState state)
+    /// <summary>Starts a transition and returns its token; only the latest token may finish it.</summary>
+    public long BeginTransition()
     {
-        switch (state)
-        {
-            case ApplicationVisualState.Transition: _transitioning = true; break;
-            case ApplicationVisualState.Error: _transitioning = false; _transitionError = true; break;
-            default: _base = state; _transitioning = false; break;
-        }
+        _transitioning = true;
+        return ++_latestTransition;
+    }
+
+    public bool IsCurrent(long transition) => _transitioning && transition == _latestTransition;
+
+    /// <summary>Ends the transition with a settled state and clears the failure. Ignored unless <paramref name="transition"/> is the latest.</summary>
+    public ApplicationVisualState CompleteTransition(long transition, ApplicationVisualState state)
+    {
+        if (!IsCurrent(transition)) return Effective;
+        _base = state;
+        _transitioning = false;
+        _failure = null;
+        _lastSuccess = state == ApplicationVisualState.TargetActive ? "Play mode ready" : "Desktop restored";
         return Effective;
     }
 
-    public ApplicationVisualState CompleteTransition(ApplicationVisualState state)
+    /// <summary>Ends the transition with a sticky failure that stays until the next successful transition. Ignored unless <paramref name="transition"/> is the latest.</summary>
+    public ApplicationVisualState FailTransition(long transition, string reason)
     {
-        _transitionError = false;
-        return Set(state);
+        if (!IsCurrent(transition)) return Effective;
+        _transitioning = false;
+        _failure = reason;
+        return Effective;
+    }
+
+    /// <summary>Records an error outside a transition; it stays until the next successful transition.</summary>
+    public ApplicationVisualState ReportFault(string reason)
+    {
+        _failure = reason;
+        return Effective;
+    }
+
+    /// <summary>Records the mode observed from Steam without touching a running transition.</summary>
+    public ApplicationVisualState SetDetected(ApplicationVisualState state)
+    {
+        _base = state;
+        return Effective;
     }
 
     public ApplicationVisualState SetHealth(HealthStatus health)
