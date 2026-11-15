@@ -47,7 +47,11 @@ public partial class App : Application, IDisposable
             .AddSingleton<ApplicationLifetime>()
             .AddSingleton<TrayStateController>()
             .AddSingleton<LocalAppDataPaths>()
-            .AddSingleton<ISettingsStore, AtomicJsonSettingsStore>()
+            .AddSingleton<AtomicJsonSettingsStore>()
+            .AddSingleton(services => new SerializedSettingsStore(services.GetRequiredService<AtomicJsonSettingsStore>()))
+            .AddSingleton<ISettingsStore>(services => services.GetRequiredService<SerializedSettingsStore>())
+            .AddSingleton<SettingsObservationSink>()
+            .AddSingleton<IStationObservations>(services => services.GetRequiredService<SettingsObservationSink>())
             .AddSingleton<ISecretStore, DpapiSecretStore>()
             .AddSingleton<ITransitionJournalStore, TransitionJournalStore>()
             .AddSingleton<IDiagnosticExporter, DiagnosticExporter>()
@@ -206,15 +210,18 @@ public partial class App : Application, IDisposable
 
     private async Task ToggleAutomaticMonitoringAsync()
     {
-        ISettingsStore store = _services.GetRequiredService<ISettingsStore>();
-        AppSettings settings = await store.LoadAsync();
-        bool enabled = !settings.General.MonitorSteamAutomatically;
-        if (enabled && !IsSetupReady(settings))
+        bool enabled = false; bool ready = true;
+        await _services.GetRequiredService<SerializedSettingsStore>().UpdateAsync(settings =>
+        {
+            enabled = !settings.General.MonitorSteamAutomatically;
+            ready = !enabled || IsSetupReady(settings);
+            return ready ? settings with { General = settings.General with { MonitorSteamAutomatically = enabled } } : settings;
+        });
+        if (!ready)
         {
             _window?.ShowMessage("Finish Displays and Play screen control before enabling automatic switching.");
             return;
         }
-        await store.SaveAsync(settings with { General = settings.General with { MonitorSteamAutomatically = enabled } });
         await SetSteamMonitoringAsync(enabled);
         _window?.UpdateSteamMonitoringPreference(enabled);
     }
@@ -244,10 +251,7 @@ public partial class App : Application, IDisposable
         TransitionResult result = await _services.GetRequiredService<AutomationService>().RequestAsync(mode);
         if (result.Success)
         {
-            ISettingsStore store = _services.GetRequiredService<ISettingsStore>();
-            AppSettings verified = await store.LoadAsync();
-            verified = verified with { Control = verified.Control with { ConnectionVerified = true, PowerVerified = true }, Input = verified.Input with { SelectionVerified = true } };
-            await store.SaveAsync(verified);
+            await _services.GetRequiredService<SerializedSettingsStore>().UpdateAsync(verified => verified with { Control = verified.Control with { ConnectionVerified = true, PowerVerified = true }, Input = verified.Input with { SelectionVerified = true } });
             if (_window is not null) await _window.RefreshSetupStatusAsync();
         }
         if (result.Success && mode == StationMode.Target && !await SteamBigPictureWindowActivator.MaximizeAndFocusAsync(TimeSpan.FromSeconds(15)))

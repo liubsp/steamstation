@@ -1,3 +1,4 @@
+using SteamStation.Core.Audio;
 using SteamStation.Core.Automation;
 using SteamStation.Core.Configuration;
 using SteamStation.Core.Diagnostics;
@@ -16,12 +17,14 @@ internal sealed class AutomationService : IDisposable
     private readonly IDisplayController _displays;
     private readonly ITransitionJournalStore _journal;
     private readonly IAutomationNotifier _notifier;
+    private readonly IAudioOutputController _audio;
+    private readonly IStationObservations _observations;
     private readonly SemaphoreSlim _serial = new(1, 1);
     private readonly object _activeLock = new();
     private CancellationTokenSource? _active;
 
-    public AutomationService(ISettingsStore settings, ISecretStore secrets, IDisplayController displays, ITransitionJournalStore journal, IAutomationNotifier notifier)
-        => (_settings, _secrets, _displays, _journal, _notifier) = (settings, secrets, displays, journal, notifier);
+    public AutomationService(ISettingsStore settings, ISecretStore secrets, IDisplayController displays, ITransitionJournalStore journal, IAutomationNotifier notifier, IAudioOutputController audio, IStationObservations observations)
+        => (_settings, _secrets, _displays, _journal, _notifier, _audio, _observations) = (settings, secrets, displays, journal, notifier, audio, observations);
 
     public async Task<TransitionResult> RequestAsync(StationMode mode, CancellationToken token = default)
     {
@@ -46,7 +49,7 @@ internal sealed class AutomationService : IDisposable
             {
                 ProviderGraph activeGraph = graph!;
                 using (activeGraph)
-                using (var coordinator = new StationCoordinator(_displays, activeGraph.Power, activeGraph.Input, _notifier))
+                using (var coordinator = new StationCoordinator(_displays, activeGraph.Power, activeGraph.Input, _notifier, _audio, _observations))
                     result = await coordinator.RequestAsync(mode, settings, next.Token).ConfigureAwait(false);
             }
             await _journal.SaveAsync(new(operationId, mode.ToString(), result.Stage.ToString(), DateTimeOffset.UtcNow, true, result.Message), CancellationToken.None).ConfigureAwait(false);

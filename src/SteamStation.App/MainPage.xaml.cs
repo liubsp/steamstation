@@ -20,6 +20,7 @@ public sealed partial class MainPage : Page, IDisposable
 {
     private static readonly JsonSerializerOptions SnapshotJsonOptions = new(JsonSerializerDefaults.Web) { WriteIndented = true };
     private readonly ISettingsStore _settingsStore;
+    private readonly SettingsObservationSink _observations;
     private readonly ISecretStore _secretStore;
     private readonly IDiagnosticExporter _diagnosticExporter;
     private readonly IControlProviderService _controlProvider;
@@ -46,6 +47,8 @@ public sealed partial class MainPage : Page, IDisposable
         _steamStatus = services.GetRequiredService<SteamMonitorStatus>();
         _displays = services.GetRequiredService<IDisplayController>();
         _automation = services.GetRequiredService<AutomationService>();
+        _observations = services.GetRequiredService<SettingsObservationSink>();
+        _observations.Saved += OnObservationsSaved;
         Loaded += OnLoaded;
         Navigation.SelectedItem = Navigation.MenuItems.OfType<NavigationViewItem>().Single(item => Equals(item.Tag, "General"));
     }
@@ -57,7 +60,10 @@ public sealed partial class MainPage : Page, IDisposable
     public void ShowMessage(string message) => SetStatus(message);
     public async Task RefreshSetupStatusAsync() { _settings = await _settingsStore.LoadAsync(); UpdateSetupStatus(); }
 
-    public void Dispose() => _settingsSaveGate.Dispose();
+    public void Dispose() { _observations.Saved -= OnObservationsSaved; _settingsSaveGate.Dispose(); }
+
+    private void OnObservationsSaved(AppSettings saved) => DispatcherQueue.TryEnqueue(() =>
+        _settings = _settings with { Displays = _settings.Displays with { KnownModes = saved.Displays.KnownModes, KnownHdrSupported = saved.Displays.KnownHdrSupported }, Audio = _settings.Audio with { Known = saved.Audio.Known, PendingRestoreDeviceId = saved.Audio.PendingRestoreDeviceId } });
 
     public void UpdateSteamMonitoringPreference(bool enabled)
     {
