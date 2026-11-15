@@ -74,17 +74,15 @@ public sealed partial class MainPage
             };
             var refreshDevices = new Button { Content = "Refresh devices", VerticalAlignment = VerticalAlignment.Bottom };
             refreshDevices.Click += async (_, _) => { await LoadLiveAsync(); Render(); };
-            section.Children.Add(Row(picker, add, refreshDevices));
-
-            section.Children.Add(InfoText("Known devices are remembered so they can be added while disconnected. Removing one here does not change the priority list."));
-            if (_settings.Audio.Known.Count == 0) section.Children.Add(InfoText("No devices are known yet."));
-            foreach (AudioChoice known in AudioDeviceLists.Annotate(_settings.Audio.Known, live))
+            var forget = new Button { Content = "Forget", IsEnabled = false, VerticalAlignment = VerticalAlignment.Bottom };
+            ToolTipService.SetToolTip(forget, "Stop remembering the selected device that is not connected");
+            picker.SelectionChanged += (_, _) => forget.IsEnabled = (picker.SelectedItem as ComboBoxItem)?.Tag is AudioChoice { Connected: false };
+            forget.Click += async (_, _) =>
             {
-                AudioDevice device = known.Device;
-                section.Children.Add(Row(
-                    new TextBlock { Text = known.Label, Width = 360, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis },
-                    SmallButton("Forget", true, () => EditAsync(settings => settings with { Known = AudioDeviceLists.Remove(settings.Known, device.Id) }))));
-            }
+                if ((picker.SelectedItem as ComboBoxItem)?.Tag is not AudioChoice { Connected: false } chosen) return;
+                await EditAsync(settings => settings with { Known = AudioDeviceLists.Remove(settings.Known, chosen.Device.Id) });
+            };
+            section.Children.Add(Row(picker, add, forget, refreshDevices));
         }
 
         async Task LoadLiveAsync()
