@@ -56,18 +56,33 @@ public sealed class HealthMonitorTests
     }
 
     [Fact]
-    public async Task SkipsWhileTransitionRunsOrSetupIncomplete()
+    public async Task SkipsWhileTransitionRuns()
     {
-        bool transition = true, configured = true;
         var check = new ScriptedCheck(_ => Task.FromResult(Bad));
-        var monitor = new HealthMonitor(check, new RecordingLogger(), () => transition, () => Task.FromResult(configured));
+        var monitor = new HealthMonitor(check, new RecordingLogger(), () => true, () => Task.FromResult(true));
         await monitor.CheckOnceAsync(CancellationToken.None);
         await monitor.CheckOnceAsync(CancellationToken.None);
         Assert.Equal(0, check.Calls);
+        Assert.True(monitor.Status.Healthy);
+    }
 
-        transition = false; configured = false;
-        await monitor.CheckOnceAsync(CancellationToken.None);
-        Assert.Equal(0, check.Calls);
+    [Fact]
+    public async Task StoppingDuringACheckThatThrowsDoesNotFaultTheLoop()
+    {
+        using var stop = new CancellationTokenSource();
+        var started = new TaskCompletionSource();
+        var check = new ScriptedCheck(async _ =>
+        {
+            started.SetResult();
+            try { await Task.Delay(Timeout.InfiniteTimeSpan, stop.Token); }
+            catch (OperationCanceledException) { }
+            throw new HttpRequestException("connection closed");
+        });
+        var monitor = new HealthMonitor(check, new RecordingLogger(), () => false, () => Task.FromResult(true));
+        Task loop = monitor.RunAsync(TimeSpan.FromHours(1), stop.Token);
+        await started.Task;
+        stop.Cancel();
+        await loop.WaitAsync(TimeSpan.FromSeconds(10));
     }
 
     [Fact]
@@ -80,8 +95,10 @@ public sealed class HealthMonitorTests
         await monitor.CheckOnceAsync(CancellationToken.None);
         Assert.False(monitor.Status.Healthy);
         configured = false;
+        int calls = check.Calls;
         await monitor.CheckOnceAsync(CancellationToken.None);
         Assert.True(monitor.Status.Healthy);
+        Assert.Equal(calls, check.Calls);
     }
 
     [Fact]

@@ -299,16 +299,23 @@ public partial class App : Application, IDisposable
         ApplicationLifetime lifetime = _services.GetRequiredService<ApplicationLifetime>();
         await SetSteamMonitoringAsync(false);
         await lifetime.StopAsync(_ => Task.CompletedTask);
-        if (_healthMonitorTask is not null) await _healthMonitorTask;
-        _tray?.Dispose();
-        if (_window is not null)
+        try
         {
-            _window.AllowClose = true;
-            _window.Close();
+            if (_healthMonitorTask is not null) await _healthMonitorTask;
         }
-        _mainInstance?.UnregisterKey();
-        _services.GetRequiredService<IAppLogger>().Info("ApplicationStopped");
-        Exit();
+        catch (Exception exception) { _services.GetRequiredService<IAppLogger>().LogError("HealthMonitorStopFailed", exception); }
+        finally
+        {
+            _tray?.Dispose();
+            if (_window is not null)
+            {
+                _window.AllowClose = true;
+                _window.Close();
+            }
+            _mainInstance?.UnregisterKey();
+            _services.GetRequiredService<IAppLogger>().Info("ApplicationStopped");
+            Exit();
+        }
     }
 
     private void OnUnhandledException(object sender, Microsoft.UI.Xaml.UnhandledExceptionEventArgs args)

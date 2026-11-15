@@ -41,6 +41,7 @@ public sealed class HomeAssistantHealthCheck : IHealthCheck
         }
         catch (HomeAssistantApiException exception) when (exception.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) { return new(false, TokenReason); }
         catch (HomeAssistantApiException exception) when (exception.StatusCode == HttpStatusCode.NotFound && current is not null) { return new(false, $"Entity {current} was not found"); }
+        catch (Exception exception) when (exception is KeyNotFoundException or InvalidOperationException && current is not null) { return new(false, $"Entity {current} returned no state"); }
         catch (Exception) when (!cancellationToken.IsCancellationRequested) { return new(false, HealthMonitor.UnreachableReason); }
     }
 }

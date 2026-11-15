@@ -60,6 +60,24 @@ public sealed class HomeAssistantHealthCheckTests
     }
 
     [Fact]
+    public async Task StateWithoutStateFieldGivesADistinctReason()
+    {
+        using var transport = Create(request => request.RequestUri!.AbsolutePath == "/api/" ? Json(HttpStatusCode.OK, "{}") : Json(HttpStatusCode.OK, "{\"attributes\":{}}"));
+        HealthStatus result = await HomeAssistantHealthCheck.CheckAsync(transport, ["remote.tv"], CancellationToken.None);
+        Assert.Equal("Entity remote.tv returned no state", result.Reason);
+    }
+
+    [Fact]
+    public async Task TimeoutAppliesPerRequestSoSlowButWorkingRequestsPass()
+    {
+        using var slowButWorking = Create(async _ => { await Task.Delay(40); return Json(HttpStatusCode.OK, "{\"state\":\"on\"}"); }, TimeSpan.FromMilliseconds(100));
+        Assert.True((await HomeAssistantHealthCheck.CheckAsync(slowButWorking, ["a.one", "b.two", "c.three"], CancellationToken.None)).Healthy);
+
+        using var hanging = Create(request => request.RequestUri!.AbsolutePath == "/api/" ? Task.FromResult(Json(HttpStatusCode.OK, "{}")) : Task.Delay(Timeout.InfiniteTimeSpan).ContinueWith(_ => Json(HttpStatusCode.OK, "{}")), TimeSpan.FromMilliseconds(30));
+        Assert.Equal("Home Assistant is unreachable", (await HomeAssistantHealthCheck.CheckAsync(hanging, ["a.one"], CancellationToken.None)).Reason);
+    }
+
+    [Fact]
     public void ConfiguredEntitiesAreDistinctAndOnlyThoseSet()
     {
         var settings = new AppSettings
@@ -70,13 +88,14 @@ public sealed class HomeAssistantHealthCheckTests
         Assert.Equal(["switch.tv", "remote.tv"], HomeAssistantHealthCheck.ConfiguredEntities(settings));
     }
 
-    private static HomeAssistantTransport Create(Func<HttpRequestMessage, HttpResponseMessage> response) =>
-        new(new HttpClient(new StubHandler(response)), new Uri("https://ha.example.invalid/"), new SecretStore());
+    private static HomeAssistantTransport Create(Func<HttpRequestMessage, HttpResponseMessage> response) => Create(request => Task.FromResult(response(request)));
+    private static HomeAssistantTransport Create(Func<HttpRequestMessage, Task<HttpResponseMessage>> response, TimeSpan? timeout = null) =>
+        new(new HttpClient(new StubHandler(response)), new Uri("https://ha.example.invalid/"), new SecretStore(), timeout);
     private static HttpResponseMessage Json(HttpStatusCode status, string body) => new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
 
-    private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> response) : HttpMessageHandler
+    private sealed class StubHandler(Func<HttpRequestMessage, Task<HttpResponseMessage>> response) : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => Task.FromResult(response(request));
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => response(request).WaitAsync(cancellationToken);
     }
 
     private sealed class SecretStore : ISecretStore

@@ -24,7 +24,7 @@ public sealed class HealthMonitor
         _logger = logger;
         _isTransitionRunning = isTransitionRunning;
         _isConfigured = isConfigured;
-        _timeout = timeout ?? TimeSpan.FromSeconds(10);
+        _timeout = timeout ?? TimeSpan.FromSeconds(50);
     }
 
     public HealthStatus Status { get; private set; } = new(true);
@@ -42,7 +42,7 @@ public sealed class HealthMonitor
             }
             while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false));
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+        catch (Exception) when (cancellationToken.IsCancellationRequested) { }
     }
 
     public async Task CheckOnceAsync(CancellationToken cancellationToken)

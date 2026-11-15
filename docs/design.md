@@ -10,6 +10,7 @@ SteamStation makes a Windows gaming PC behave like a console when Steam Big Pict
 - Desktop mode shows every connected screen except the Play screen, then verifies Play-screen power-off.
 - The tray and General page expose the same quick actions: Enter Play mode, and Enter Desktop mode. With monitoring on, opening or closing Big Picture lets detection perform the transition. With monitoring off, the same action performs the transition explicitly.
 - The tray icon represents operating state, not whether automatic monitoring is enabled.
+- Once Play mode setup is complete, the app polls Home Assistant every 60 seconds (each request times out after 10 seconds) without changing any device. It checks that the API answers, the token is accepted, and each configured entity exists; an entity whose state is `unavailable` or `unknown` is fine because the TV is normally off. Two consecutive failures show the Error icon with the reason in the tooltip and as the first, disabled tray menu line: "Home Assistant is unreachable", "Home Assistant rejected the saved token", "Entity X was not found" or "Entity X returned no state". The first success clears it. Checks pause during a transition. A failed transition keeps its own error until the next successful transition, and the Play state returns when a health issue clears.
 - Sign-in launches use the persisted "Start minimized to tray" preference, checked by default. Manual launches open settings. Explicit `--tray` and action commands keep their behavior, regardless of this preference.
 
 ## Settings experience
