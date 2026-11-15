@@ -33,7 +33,7 @@ public sealed partial class MainPage : Page, IDisposable
     private readonly TrayStateController _trayState;
     private readonly IAudioOutputController _audioOutput;
     private bool? _playScreenConnected;
-    private bool? _pinnedAudioConnected;
+    private IReadOnlyList<AudioDevice>? _presentAudioDevices;
     private AppSettings _settings = new();
     private bool _pageDirty;
     private bool _suppressNavigation;
@@ -648,7 +648,7 @@ public sealed partial class MainPage : Page, IDisposable
 
     private void UpdateSetupStatus()
     {
-        IReadOnlyList<StatusLine> lines = StatusPanel.Build(new(_settings, _health.LatestResult, _trayState.FailureReason, _trayState.LastSwitchSuccess, _playScreenConnected, _pinnedAudioConnected));
+        IReadOnlyList<StatusLine> lines = StatusPanel.Build(new(_settings, _health.LatestResult, _trayState.FailureReason, _trayState.LastSwitchSuccess, _playScreenConnected, _presentAudioDevices));
         StatusList.Children.Clear();
         StatusList.Children.Add(new TextBlock { Text = "Status", FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextAlignment = TextAlignment.Right, Opacity = 0.7 });
         foreach (StatusLine line in lines)
@@ -672,7 +672,7 @@ public sealed partial class MainPage : Page, IDisposable
     private async Task RefreshLocalStatusAsync()
     {
         _playScreenConnected = null;
-        _pinnedAudioConnected = null;
+        _presentAudioDevices = null;
         try
         {
             if (!string.IsNullOrWhiteSpace(_settings.Displays.TargetDisplayId))
@@ -682,7 +682,7 @@ public sealed partial class MainPage : Page, IDisposable
         try
         {
             if (_settings.Audio.Priority.Count > 0)
-                _pinnedAudioConnected = AudioOutputPlanner.ChoosePinned(_settings.Audio.Priority, await _audioOutput.EnumerateAsync(CancellationToken.None)) is not null;
+                _presentAudioDevices = await _audioOutput.EnumerateAsync(CancellationToken.None);
         }
         catch (Exception) { }
         UpdateSetupStatus();

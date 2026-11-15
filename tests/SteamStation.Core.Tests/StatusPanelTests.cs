@@ -16,7 +16,7 @@ public sealed class StatusPanelTests
     private static HealthStatus Health(string? tvState, HomeAssistantLink link = HomeAssistantLink.Connected, bool missing = false) =>
         new(tvState is not "unavailable" && !missing && link == HomeAssistantLink.Connected, null, new HealthDetail(link, "remote.tv", tvState, missing));
 
-    private static StatusLine Line(AppSettings settings, string name, HealthStatus? health = null, string? failure = null, string? success = null, bool? play = null, bool? audio = null) =>
+    private static StatusLine Line(AppSettings settings, string name, HealthStatus? health = null, string? failure = null, string? success = null, bool? play = null, IReadOnlyList<AudioDevice>? audio = null) =>
         StatusPanel.Build(new(settings, health, failure, success, play, audio)).Single(line => line.Name == name);
 
     [Theory]
@@ -67,12 +67,27 @@ public sealed class StatusPanelTests
         Assert.Equal(new StatusLine("Last switch", StatusSeverity.NotApplicable, "No switch yet"), Line(Configured(), "Last switch"));
     }
 
+    private static readonly AudioDevice Tv = new("tv", "TV speakers");
+    private static readonly AudioDevice Desk = new("desk", "Desk speakers");
+
+    private static AppSettings WithList() => Configured() with { Audio = new() { Priority = [Tv, Desk] } };
+
     [Fact]
-    public void AudioLineAppearsOnlyWithAPriorityListAndIsInformational()
+    public void AudioLineIsOmittedWithoutAPriorityList() =>
+        Assert.DoesNotContain(StatusPanel.Build(new(Configured(), null, null, null, null, [Desk])), line => line.Name == "Audio output");
+
+    [Fact]
+    public void AudioLineNamesTheTopDeviceWhenItIsConnected() =>
+        Assert.Equal(new StatusLine("Audio output", StatusSeverity.Ok, "Play mode will use TV speakers"), Line(WithList(), "Audio output", audio: [Desk, Tv]));
+
+    [Fact]
+    public void AudioLineNamesTheFallbackAndNeverTurnsAmberOrRedForTheMissingTopDevice() =>
+        Assert.Equal(new StatusLine("Audio output", StatusSeverity.NotApplicable, "Play mode will use Desk speakers (TV speakers not connected)"), Line(WithList(), "Audio output", audio: [Desk]));
+
+    [Fact]
+    public void AudioLineSaysTheOutputStaysUnchangedWhenNothingListedIsConnected()
     {
-        Assert.DoesNotContain(StatusPanel.Build(new(Configured(), null, null, null, null, true)), line => line.Name == "Audio output");
-        AppSettings withList = Configured() with { Audio = new() { Priority = [new AudioDevice("a", "Speakers")] } };
-        Assert.Equal(new StatusLine("Audio output", StatusSeverity.Ok, "Pinned device connected"), Line(withList, "Audio output", audio: true));
-        Assert.Equal(StatusSeverity.Attention, Line(withList, "Audio output", audio: false).Severity);
+        Assert.Equal(new StatusLine("Audio output", StatusSeverity.NotApplicable, "No listed device connected: output stays unchanged"), Line(WithList(), "Audio output", audio: [new AudioDevice("other", "Headset")]));
+        Assert.Equal(StatusSeverity.NotApplicable, Line(WithList(), "Audio output", audio: null).Severity);
     }
 }
