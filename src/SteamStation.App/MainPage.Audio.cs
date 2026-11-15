@@ -40,6 +40,7 @@ public sealed partial class MainPage
             section.Children.Clear();
             section.Children.Add(SectionHeader("Audio output"));
             section.Children.Add(InfoText("When Play mode starts, SteamStation switches the default audio output to the first connected device in this list and restores the previous output when you return to the desktop. With no connected device in the list, the output is left unchanged. Changes are saved automatically."));
+            section.Children.Add(InfoText("HDMI/DisplayPort audio devices only exist while their screen is active. For Play mode choose the TV's audio device."));
             if (enumerationError is not null)
             {
                 var failure = InfoText(string.Empty);

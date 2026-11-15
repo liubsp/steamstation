@@ -68,12 +68,17 @@ public sealed class StationCoordinator : IDisposable
     private readonly IAutomationNotifier _notifications;
     private readonly IAudioOutputController? _audio;
     private readonly IStationObservations? _observations;
-    private string? _previousAudioDefault;
+    private readonly PlayAudioWatcher? _watcher;
+    private readonly bool _ownsWatcher;
     private CancellationTokenSource? _transition;
     public StationMode CurrentMode { get; private set; } = StationMode.Desktop;
 
-    public StationCoordinator(IDisplayController displays, IPowerProvider power, IInputProvider input, IAutomationNotifier notifications, IAudioOutputController? audio = null, IStationObservations? observations = null)
-        => (_displays, _power, _input, _notifications, _audio, _observations) = (displays, power, input, notifications, audio, observations);
+    public StationCoordinator(IDisplayController displays, IPowerProvider power, IInputProvider input, IAutomationNotifier notifications, IAudioOutputController? audio = null, IStationObservations? observations = null, PlayAudioWatcher? watcher = null)
+    {
+        (_displays, _power, _input, _notifications, _audio, _observations) = (displays, power, input, notifications, audio, observations);
+        _ownsWatcher = watcher is null && audio is not null;
+        _watcher = watcher ?? (audio is null ? null : new PlayAudioWatcher(audio, observations, notifications));
+    }
 
     public async Task<TransitionResult> RequestAsync(StationMode requested, AppSettings settings, CancellationToken cancellationToken = default)
     {
@@ -81,9 +86,11 @@ public sealed class StationCoordinator : IDisposable
         CancellationTokenSource? previous = Interlocked.Exchange(ref _transition, next);
         previous?.Cancel();
         previous?.Dispose();
+        _watcher?.Cancel();
         await _serial.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (_watcher is not null) await _watcher.StopAsync().ConfigureAwait(false);
             if (!ReferenceEquals(_transition, next)) return TransitionResult.Interrupted(CurrentMode, cancellationToken.IsCancellationRequested);
             return requested == StationMode.Target
                 ? await EnterAsync(settings, next.Token).ConfigureAwait(false)
@@ -111,6 +118,7 @@ public sealed class StationCoordinator : IDisposable
         bool powered = false;
         try
         {
+            string? originalAudio = await TryGetDefaultAudioAsync(token).ConfigureAwait(false);
             Report(TransitionStage.PoweringOn, "Turning on the TV.");
             powered = true;
             PowerResult power = await _power.TurnOnAsync(token).ConfigureAwait(false);
@@ -124,12 +132,13 @@ public sealed class StationCoordinator : IDisposable
             await _displays.SwitchAsync(StationMode.Target, settings.Displays.TargetDisplayId!, token).ConfigureAwait(false);
             Report(TransitionStage.ApplyingQuality, "Checking display quality.");
             DisplayQuality verifiedQuality = await _displays.EnsurePinnedQualityAsync(settings.Displays.TargetDisplayId!, new(settings.Displays.PinnedWidth, settings.Displays.PinnedHeight, settings.Displays.PinnedRefreshRate, settings.Displays.PinnedHdr), token).ConfigureAwait(false);
-            await ApplyAudioAsync(settings, token).ConfigureAwait(false);
+            string? appliedAudio = await ApplyAudioAsync(settings, originalAudio, token).ConfigureAwait(false);
             Report(TransitionStage.ParkingPointer, "Parking the pointer.");
             await _displays.ParkPointerAsync(token).ConfigureAwait(false);
             CurrentMode = StationMode.Target;
             string completion = $"Play mode is ready at {verifiedQuality.Width}x{verifiedQuality.Height}, {verifiedQuality.RefreshRate} Hz, HDR {(verifiedQuality.Hdr ? "on" : "off")}.";
             Report(TransitionStage.Completed, completion);
+            if (_audio is not null && settings.Audio.Priority.Count > 0) _watcher?.Start(settings.Audio.Priority, appliedAudio, originalAudio);
             return new(true, CurrentMode, TransitionStage.Completed, completion);
         }
         catch
@@ -165,9 +174,16 @@ public sealed class StationCoordinator : IDisposable
         return new(true, CurrentMode, TransitionStage.Completed, "Desktop restored and TV is off.");
     }
 
-    public void Dispose() { _transition?.Cancel(); _transition?.Dispose(); _serial.Dispose(); }
+    public void Dispose() { _transition?.Cancel(); _transition?.Dispose(); if (_ownsWatcher) _watcher?.Dispose(); _serial.Dispose(); }
 
-    private async Task ApplyAudioAsync(AppSettings settings, CancellationToken token)
+    private async Task<string?> TryGetDefaultAudioAsync(CancellationToken token)
+    {
+        if (_audio is null) return null;
+        try { return await _audio.GetDefaultIdAsync(token).ConfigureAwait(false); }
+        catch (Exception) when (!token.IsCancellationRequested) { return null; }
+    }
+
+    private async Task<string?> ApplyAudioAsync(AppSettings settings, string? originalDefault, CancellationToken token)
     {
         try
         {
@@ -175,7 +191,7 @@ public sealed class StationCoordinator : IDisposable
             if (play is { Active: true, Current: not null } && _observations is not null) await _observations.ObserveDisplayAsync(play, token).ConfigureAwait(false);
         }
         catch (Exception exception) when (!token.IsCancellationRequested) { ReportWarning("The play screen capabilities could not be saved: " + exception.Message); }
-        if (_audio is null) return;
+        if (_audio is null) return null;
         bool pendingStored = false;
         bool setAttempted = false;
         try
@@ -183,35 +199,38 @@ public sealed class StationCoordinator : IDisposable
             IReadOnlyList<AudioDevice> present = await _audio.EnumerateAsync(token).ConfigureAwait(false);
             if (_observations is not null) await _observations.ObserveAudioDevicesAsync(present, token).ConfigureAwait(false);
             AudioDevice? chosen = AudioOutputPlanner.ChoosePinned(settings.Audio.Priority, present);
-            if (chosen is null) return;
+            if (chosen is null) return null;
             string? current = await _audio.GetDefaultIdAsync(token).ConfigureAwait(false);
-            if (AudioDeviceLists.SameId(current, chosen.Id)) return;
-            if (_observations is not null && current is not null)
+            if (AudioDeviceLists.SameId(current, chosen.Id)) return chosen.Id;
+            string? previous = originalDefault ?? current;
+            if (_observations is not null && previous is not null)
             {
-                await _observations.SetPendingAudioRestoreAsync(current, token).ConfigureAwait(false);
+                await _observations.SetPendingAudioRestoreAsync(previous, token).ConfigureAwait(false);
                 pendingStored = true;
             }
-            _previousAudioDefault = current;
+            _watcher!.Previous = previous;
             setAttempted = true;
             await _audio.SetDefaultAsync(chosen.Id, token).ConfigureAwait(false);
+            return chosen.Id;
         }
         catch (Exception exception) when (!token.IsCancellationRequested)
         {
             ReportWarning("Audio output was not changed: " + exception.Message);
-            if (setAttempted) return;
-            _previousAudioDefault = null;
+            if (setAttempted) return null;
+            _watcher!.Previous = null;
             if (pendingStored)
             {
                 try { await _observations!.SetPendingAudioRestoreAsync(null, token).ConfigureAwait(false); }
                 catch (Exception clearFailure) when (!token.IsCancellationRequested) { ReportWarning("The saved audio restore point could not be cleared: " + clearFailure.Message); }
             }
+            return null;
         }
     }
 
     private async Task RestoreAudioAsync(AppSettings settings, CancellationToken token)
     {
         if (_audio is null) return;
-        if (await AudioRestore.RestoreAsync(_audio, _observations, _previousAudioDefault ?? settings.Audio.PendingRestoreDeviceId, ReportWarning, token).ConfigureAwait(false)) _previousAudioDefault = null;
+        if (await AudioRestore.RestoreAsync(_audio, _observations, _watcher!.Previous ?? settings.Audio.PendingRestoreDeviceId, ReportWarning, token).ConfigureAwait(false)) _watcher.Previous = null;
     }
 
     private void ReportWarning(string message) => _notifications.Report(CurrentMode == StationMode.Target ? TransitionStage.ApplyingQuality : TransitionStage.RestoringDesktop, message);

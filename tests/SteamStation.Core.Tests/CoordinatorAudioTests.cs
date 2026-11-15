@@ -164,6 +164,156 @@ public sealed class CoordinatorAudioTests
         Assert.Equal("play", observations.Display?.StableId);
     }
 
+    private static readonly AudioDevice Realtek = new("realtek", "Speakers");
+    private static readonly AudioDevice Monitor = new("monitor", "Monitor audio");
+
+    [Fact]
+    public async Task DeviceThatAppearsLateAndIsPreferredBecomesTheDefaultAndRestoreKeepsTheOriginalOutput()
+    {
+        var log = new List<string>(); var audio = new Audio(log, [Realtek], "realtek"); var observations = new Observations(log); var notifier = new Notifier(); var clock = new Clock();
+        using var watcher = new PlayAudioWatcher(audio, observations, notifier, clock.DelayAsync);
+        using var coordinator = new StationCoordinator(new Display(), new Power(log), new Input(), notifier, audio, observations, watcher);
+        AppSettings settings = Settings(priority: [Tv, Monitor, Realtek]);
+        audio.Current = "monitor";
+        audio.Present = [Monitor, Realtek];
+        Assert.True((await coordinator.RequestAsync(StationMode.Target, settings)).Success);
+        audio.Present = [Realtek]; audio.Current = "realtek";
+        await clock.TickAsync();
+        Assert.Equal("realtek", audio.Current);
+        audio.Present = [Realtek, Tv];
+        await clock.TickAsync();
+        Assert.Equal("tv", audio.Current);
+        Assert.Contains(notifier.Messages, message => message.Contains("Screen speakers", StringComparison.Ordinal));
+        Assert.Equal("monitor", observations.Pending);
+        audio.Present = [Monitor, Realtek]; audio.Current = "monitor";
+        Assert.True((await coordinator.RequestAsync(StationMode.Desktop, settings)).Success);
+        Assert.Equal("monitor", audio.Current);
+        Assert.Null(observations.Pending);
+    }
+
+    [Fact]
+    public async Task LowerPriorityDeviceChosenFirstIsUpgradedWhenAHigherOneAppearsAndTheFirstPreviousDefaultIsKept()
+    {
+        var log = new List<string>(); var audio = new Audio(log, [Realtek, Headset], "headset"); var observations = new Observations(log); var clock = new Clock();
+        using var watcher = new PlayAudioWatcher(audio, observations, new Notifier(), clock.DelayAsync);
+        using var coordinator = new StationCoordinator(new Display(), new Power(log), new Input(), new Notifier(), audio, observations, watcher);
+        await coordinator.RequestAsync(StationMode.Target, Settings(priority: [Tv, Realtek]));
+        Assert.Equal("realtek", audio.Current);
+        audio.Present = [Realtek, Headset, Tv];
+        await clock.TickAsync();
+        Assert.Equal("tv", audio.Current);
+        Assert.Equal(["pending:headset"], log.Where(entry => entry.StartsWith("pending:", StringComparison.Ordinal)));
+        await coordinator.RequestAsync(StationMode.Desktop, Settings(priority: [Tv, Realtek]));
+        Assert.Equal("headset", audio.Current);
+    }
+
+    [Fact]
+    public async Task AppearingDeviceOfLowerPriorityThanTheAppliedOneDoesNotSwitch()
+    {
+        var log = new List<string>(); var audio = new Audio(log, [Dac], "headset"); var clock = new Clock();
+        using var watcher = new PlayAudioWatcher(audio, null, new Notifier(), clock.DelayAsync);
+        using var coordinator = new StationCoordinator(new Display(), new Power(log), new Input(), new Notifier(), audio, null, watcher);
+        await coordinator.RequestAsync(StationMode.Target, Settings(priority: [Dac, Headset, Realtek]));
+        audio.Present = [Dac, Headset, Realtek];
+        audio.Current = "headset";
+        await clock.TickAsync();
+        Assert.Equal(["set:dac"], log.Where(entry => entry.StartsWith("set:", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task NoUpgradeHappensAfterLeave()
+    {
+        var log = new List<string>(); var audio = new Audio(log, [Realtek], "realtek"); var clock = new Clock();
+        using var watcher = new PlayAudioWatcher(audio, null, new Notifier(), clock.DelayAsync);
+        using var coordinator = new StationCoordinator(new Display(), new Power(log), new Input(), new Notifier(), audio, null, watcher);
+        AppSettings settings = Settings(priority: [Tv, Realtek]);
+        await coordinator.RequestAsync(StationMode.Target, settings);
+        await coordinator.RequestAsync(StationMode.Desktop, settings);
+        audio.Present = [Realtek, Tv];
+        await clock.TickAsync(expectMore: false);
+        await Task.Delay(50);
+        Assert.DoesNotContain("set:tv", log);
+    }
+
+    [Fact]
+    public async Task WatcherFailureIsReportedAndDoesNotFailPlayMode()
+    {
+        var log = new List<string>(); var audio = new Audio(log, [Realtek], "realtek"); var notifier = new Notifier(); var clock = new Clock();
+        using var watcher = new PlayAudioWatcher(audio, null, notifier, clock.DelayAsync);
+        using var coordinator = new StationCoordinator(new Display(), new Power(log), new Input(), notifier, audio, null, watcher);
+        AppSettings settings = Settings(priority: [Tv, Realtek]);
+        Assert.True((await coordinator.RequestAsync(StationMode.Target, settings)).Success);
+        audio.FailEnumerateLater = true;
+        await clock.TickAsync(expectMore: false);
+        TransitionResult leave = await coordinator.RequestAsync(StationMode.Desktop, settings);
+        Assert.True(leave.Success);
+        Assert.Contains(notifier.Reports, report => report.Message.StartsWith("Audio output watching stopped", StringComparison.Ordinal) && !report.IsError);
+    }
+
+    [Fact]
+    public async Task LeaveCancelsTheWatcherBeforeRestoringTheOutput()
+    {
+        var log = new List<string>(); var audio = new Audio(log, [Realtek], "monitor") { BlockSetFor = "tv" }; var observations = new Observations(log); var clock = new Clock();
+        using var watcher = new PlayAudioWatcher(audio, observations, new Notifier(), clock.DelayAsync);
+        using var coordinator = new StationCoordinator(new Display(), new Power(log), new Input(), new Notifier(), audio, observations, watcher);
+        AppSettings settings = Settings(priority: [Tv, Realtek]);
+        audio.Present = [Realtek, Monitor];
+        audio.Current = "monitor";
+        await coordinator.RequestAsync(StationMode.Target, settings);
+        audio.Present = [Realtek, Monitor, Tv];
+        audio.Current = "realtek";
+        Task tick = clock.TickAsync(expectMore: false);
+        await WaitUntilAsync(() => log.Contains("set-blocked"));
+        audio.Present = [Realtek, Monitor];
+        TransitionResult leave = await coordinator.RequestAsync(StationMode.Desktop, settings);
+        await tick;
+        Assert.True(leave.Success);
+        Assert.True(log.IndexOf("set-cancelled") >= 0 && log.IndexOf("set-cancelled") < log.IndexOf("set:monitor"));
+        Assert.Equal("monitor", audio.Current);
+    }
+
+    [Fact]
+    public async Task RestoreDoesNotSetAnythingWhenWindowsAlreadyMadeThePreviousDeviceTheDefault()
+    {
+        var log = new List<string>(); var audio = new Audio(log, [Dac, Headset], "headset"); var observations = new Observations(log);
+        AppSettings settings = Settings(priority: [Dac]);
+        using var coordinator = new StationCoordinator(new Display(), new Power(log), new Input(), new Notifier(), audio, observations);
+        await coordinator.RequestAsync(StationMode.Target, settings);
+        audio.Current = "headset";
+        log.Clear();
+        await coordinator.RequestAsync(StationMode.Desktop, settings);
+        Assert.DoesNotContain(log, entry => entry.StartsWith("set:", StringComparison.Ordinal));
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition)
+    {
+        for (int attempt = 0; attempt < 500 && !condition(); attempt++) await Task.Delay(10);
+        Assert.True(condition());
+    }
+
+    /// <summary>A delay that completes only when the test ticks it.</summary>
+    private sealed class Clock
+    {
+        private readonly List<TaskCompletionSource> _delays = [];
+        private int _ticked;
+
+        public Task DelayAsync(TimeSpan interval, CancellationToken token)
+        {
+            var source = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            token.Register(() => source.TrySetCanceled(token));
+            lock (_delays) _delays.Add(source);
+            return source.Task;
+        }
+
+        public async Task TickAsync(bool expectMore = true)
+        {
+            await WaitUntilAsync(() => { lock (_delays) return _delays.Count > _ticked; });
+            TaskCompletionSource current; lock (_delays) current = _delays[_ticked++];
+            current.TrySetResult();
+            if (expectMore) await WaitUntilAsync(() => { lock (_delays) return _delays.Count > _ticked; });
+        }
+    }
+
     private static Task<TransitionResult> Run(StationMode mode, AppSettings settings, IAudioOutputController? audio, Observations observations, Notifier? notifier = null)
     {
         using var coordinator = new StationCoordinator(new Display(), new Power(observations.Log), new Input(), notifier ?? new Notifier(), audio, observations);
@@ -179,13 +329,26 @@ public sealed class CoordinatorAudioTests
 
     private sealed class Audio(List<string> log, IReadOnlyList<AudioDevice> present, string? current) : IAudioOutputController
     {
+        public IReadOnlyList<AudioDevice> Present { get; set; } = present;
+        public string? BlockSetFor { get; set; }
+        public bool FailEnumerateLater { get; set; }
         public bool FailSet { get; set; }
         public bool ChangeThenFail { get; init; }
-        public string? Current => current;
+        public string? Current { get => current; set => current = value; }
         public bool FailEnumerate { get; init; }
-        public Task<IReadOnlyList<AudioDevice>> EnumerateAsync(CancellationToken token) => FailEnumerate ? throw new InvalidOperationException("enumeration failed") : Task.FromResult(present);
+        public Task<IReadOnlyList<AudioDevice>> EnumerateAsync(CancellationToken token) => FailEnumerate || FailEnumerateLater ? throw new InvalidOperationException("enumeration failed") : Task.FromResult(Present);
         public Task<string?> GetDefaultIdAsync(CancellationToken token) => Task.FromResult(current);
-        public Task SetDefaultAsync(string deviceId, CancellationToken token) { log.Add("set:" + deviceId); if (FailSet) { if (ChangeThenFail) current = deviceId; throw new InvalidOperationException("set failed"); } current = deviceId; return Task.CompletedTask; }
+        public async Task SetDefaultAsync(string deviceId, CancellationToken token)
+        {
+            if (deviceId == BlockSetFor)
+            {
+                log.Add("set-blocked");
+                try { await Task.Delay(Timeout.Infinite, token); }
+                catch (OperationCanceledException) { log.Add("set-cancelled"); throw; }
+            }
+            log.Add("set:" + deviceId); if (FailSet) { if (ChangeThenFail) current = deviceId; throw new InvalidOperationException("set failed"); }
+            current = deviceId;
+        }
     }
 
     private sealed class Observations(List<string> log) : IStationObservations

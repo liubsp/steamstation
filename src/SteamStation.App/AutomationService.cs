@@ -21,15 +21,17 @@ internal sealed class AutomationService : IDisposable
     private readonly IStationObservations _observations;
     private readonly SemaphoreSlim _serial = new(1, 1);
     private readonly object _activeLock = new();
+    private readonly PlayAudioWatcher _watcher;
     private CancellationTokenSource? _active;
 
     public AutomationService(ISettingsStore settings, ISecretStore secrets, IDisplayController displays, ITransitionJournalStore journal, IAutomationNotifier notifier, IAudioOutputController audio, IStationObservations observations)
-        => (_settings, _secrets, _displays, _journal, _notifier, _audio, _observations) = (settings, secrets, displays, journal, notifier, audio, observations);
+        => (_settings, _secrets, _displays, _journal, _notifier, _audio, _observations, _watcher) = (settings, secrets, displays, journal, notifier, audio, observations, new PlayAudioWatcher(audio, observations, notifier));
 
     public async Task<TransitionResult> RequestAsync(StationMode mode, CancellationToken token = default)
     {
         var next = CancellationTokenSource.CreateLinkedTokenSource(token);
         lock (_activeLock) { _active?.Cancel(); _active = next; }
+        _watcher.Cancel();
         await _serial.WaitAsync(token).ConfigureAwait(false);
         Guid operationId = Guid.NewGuid();
         try
@@ -42,6 +44,7 @@ internal sealed class AutomationService : IDisposable
             {
                 if (mode == StationMode.Target) return new(false, mode, TransitionStage.Failed, configurationError!);
                 if (settings.Displays.CalibrationRequired || string.IsNullOrWhiteSpace(settings.Displays.TargetDisplayId)) return new(false, mode, TransitionStage.Failed, "Select a play screen before using Return to desktop.");
+                await _watcher.StopAsync().ConfigureAwait(false);
                 await _displays.SwitchAsync(StationMode.Desktop, settings.Displays.TargetDisplayId, next.Token).ConfigureAwait(false);
                 await AudioRestore.RestoreAsync(_audio, _observations, settings.Audio.PendingRestoreDeviceId, message => _notifier.Report(TransitionStage.RestoringDesktop, message), next.Token).ConfigureAwait(false);
                 result = new(true, StationMode.Desktop, TransitionStage.Completed, "Desktop restored. TV shutdown was skipped because device control is not configured.");
@@ -50,7 +53,7 @@ internal sealed class AutomationService : IDisposable
             {
                 ProviderGraph activeGraph = graph!;
                 using (activeGraph)
-                using (var coordinator = new StationCoordinator(_displays, activeGraph.Power, activeGraph.Input, _notifier, _audio, _observations))
+                using (var coordinator = new StationCoordinator(_displays, activeGraph.Power, activeGraph.Input, _notifier, _audio, _observations, _watcher))
                     result = await coordinator.RequestAsync(mode, settings, next.Token).ConfigureAwait(false);
             }
             await _journal.SaveAsync(new(operationId, mode.ToString(), result.Stage.ToString(), DateTimeOffset.UtcNow, true, result.Message), CancellationToken.None).ConfigureAwait(false);
@@ -140,7 +143,7 @@ internal sealed class AutomationService : IDisposable
         _ => throw new InvalidOperationException("The selected input provider is not installed."),
     };
 
-    public void Dispose() { lock (_activeLock) { _active?.Cancel(); _active?.Dispose(); _active = null; } _serial.Dispose(); }
+    public void Dispose() { lock (_activeLock) { _active?.Cancel(); _active?.Dispose(); _active = null; } _watcher.Dispose(); _serial.Dispose(); }
     private sealed class ProviderGraph(HomeAssistantTransport transport, IPowerProvider power, IInputProvider input) : IDisposable { public IPowerProvider Power { get; } = power; public IInputProvider Input { get; } = input; public void Dispose() => transport.Dispose(); }
 }
 
