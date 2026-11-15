@@ -35,6 +35,8 @@ public sealed partial class MainPage : Page, IDisposable
     private Action? _discardCurrentPage;
     private CheckBox? _monitorSteamAutomatically;
     private readonly SemaphoreSlim _settingsSaveGate = new(1, 1);
+    private readonly SemaphoreSlim _pageGate = new(1, 1);
+    private bool _measuring;
 
     public MainPage()
     {
@@ -59,7 +61,33 @@ public sealed partial class MainPage : Page, IDisposable
     public void ShowMessage(string message) => SetStatus(message);
     public async Task RefreshSetupStatusAsync() { _settings = await _settingsStore.LoadAsync(); UpdateSetupStatus(); }
 
-    public void Dispose() => _settingsSaveGate.Dispose();
+    public void Dispose() { _settingsSaveGate.Dispose(); _pageGate.Dispose(); }
+
+    // Builds each page without showing it and returns the tallest content height in DIPs at the given width; page builds that talk to Home Assistant are skipped while measuring.
+    public async Task<double> MeasureTallestPageAsync(double width)
+    {
+        await _pageGate.WaitAsync();
+        string original = _currentTag;
+        _measuring = true;
+        try
+        {
+            _settings = await _settingsStore.LoadAsync();
+            double tallest = 0;
+            foreach (string tag in new[] { "General", "Displays", "Devices" })
+            {
+                await ShowCoreAsync(tag);
+                PageContent.Measure(new global::Windows.Foundation.Size(width, double.PositiveInfinity));
+                tallest = Math.Max(tallest, PageContent.DesiredSize.Height);
+            }
+            return tallest;
+        }
+        finally
+        {
+            _measuring = false;
+            await ShowCoreAsync(original);
+            _pageGate.Release();
+        }
+    }
 
     public void UpdateSteamMonitoringPreference(bool enabled)
     {
@@ -98,7 +126,16 @@ public sealed partial class MainPage : Page, IDisposable
         Navigation.SelectedItem = Navigation.MenuItems.OfType<NavigationViewItem>().Single(item => Equals(item.Tag, tag));
     }
 
-    private void Show(string tag)
+    private void Show(string tag) => _ = ShowAsync(tag);
+
+    private async Task ShowAsync(string tag)
+    {
+        await _pageGate.WaitAsync();
+        try { await ShowCoreAsync(tag); }
+        finally { _pageGate.Release(); }
+    }
+
+    private Task ShowCoreAsync(string tag)
     {
         _currentTag = tag; _pageDirty = false; _saveCurrentPage = null; _discardCurrentPage = null; _monitorSteamAutomatically = null;
         Heading.Text = tag switch { "Devices" => "Play screen control", "Input" => "Input selection", _ => tag };
@@ -109,8 +146,9 @@ public sealed partial class MainPage : Page, IDisposable
         {
             case "General": ShowGeneral(); break;
             case "Devices": ShowDeviceControl(); break;
-            case "Displays": _ = ShowDisplaysAsync(); break;
+            case "Displays": return ShowDisplaysAsync();
         }
+        return Task.CompletedTask;
     }
 
     private async Task<bool> ConfirmPageChangeCoreAsync()
@@ -332,7 +370,7 @@ public sealed partial class MainPage : Page, IDisposable
         FormPanel.Children.Add(Row(testPower, testInput, HelpButton("Control verification", "Test power on/off verifies that Home Assistant can turn on the Play screen, observe it becoming ready, then turn it off and confirm the off state. Test HDMI selection verifies the configured TCL input navigation. A successful Enter Play or Desktop mode also verifies both controls.")));
         if (!_settings.General.SetupCompleted) { var back = WizardButton("Back", false); back.Click += (_, _) => Select("Displays"); var finish = WizardButton("Finish setup"); finish.Click += async (_, _) => { await PersistConnectionAsync(++connectionEditVersion, immediate: true); await PersistMethodSettingsAsync(); if (_pageDirty) { SetInlineStatus(tokenPending, "Store or discard the entered token before finishing setup.", false); return; } await CompleteSetupAsync(); }; FormPanel.Children.Add(WizardRow(back, finish)); }
         loadingControls = false;
-        _ = UpdateTokenStatusLocalAsync();
+        if (!_measuring) _ = UpdateTokenStatusLocalAsync();
     }
 
     private async Task ShowDisplaysAsync()
