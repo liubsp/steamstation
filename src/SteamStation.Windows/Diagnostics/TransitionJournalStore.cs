@@ -11,14 +11,20 @@ public sealed class TransitionJournalStore : ITransitionJournalStore
 
     public TransitionJournalStore(LocalAppDataPaths paths) => _paths = paths;
 
-    public async Task<TransitionJournalEntry?> LoadAsync(CancellationToken cancellationToken = default)
+    public async Task<TransitionJournal> LoadAsync(CancellationToken cancellationToken = default)
     {
-        if (!File.Exists(_paths.JournalFile)) return null;
+        if (!File.Exists(_paths.JournalFile)) return new();
         await using FileStream stream = File.OpenRead(_paths.JournalFile);
-        return await JsonSerializer.DeserializeAsync<TransitionJournalEntry>(stream, JsonOptions, cancellationToken).ConfigureAwait(false);
+        return await JsonSerializer.DeserializeAsync<TransitionJournal>(stream, JsonOptions, cancellationToken).ConfigureAwait(false) ?? new();
     }
 
     public async Task SaveAsync(TransitionJournalEntry entry, CancellationToken cancellationToken = default)
+    {
+        TransitionJournal current = await LoadAsync(cancellationToken).ConfigureAwait(false);
+        await WriteAsync(current.With(entry with { RedactedDetail = SensitiveDataRedactor.Redact(entry.RedactedDetail) }), cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task WriteAsync(TransitionJournal journal, CancellationToken cancellationToken)
     {
         string? directory = Path.GetDirectoryName(_paths.JournalFile);
         Directory.CreateDirectory(directory!);
@@ -27,7 +33,7 @@ public sealed class TransitionJournalStore : ITransitionJournalStore
         {
             await using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.Asynchronous | FileOptions.WriteThrough))
             {
-                await JsonSerializer.SerializeAsync(stream, entry with { RedactedDetail = SensitiveDataRedactor.Redact(entry.RedactedDetail) }, JsonOptions, cancellationToken).ConfigureAwait(false);
+                await JsonSerializer.SerializeAsync(stream, journal, JsonOptions, cancellationToken).ConfigureAwait(false);
                 await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
                 stream.Flush(true);
             }

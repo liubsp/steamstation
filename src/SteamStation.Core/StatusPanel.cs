@@ -8,7 +8,7 @@ public enum StatusSeverity { Ok, Attention, Problem, NotApplicable }
 public sealed record StatusLine(string Name, StatusSeverity Severity, string Text);
 
 /// <summary>Everything the settings page status list shows; the play screen flag is null when it could not be read.</summary>
-public sealed record StatusInputs(AppSettings Settings, HealthStatus? LatestHealth, string? SwitchFailure, string? LastSwitchSuccess, bool? PlayScreenConnected, TransitionJournalEntry? Journal = null, DateTimeOffset? Now = null, bool Transitioning = false);
+public sealed record StatusInputs(AppSettings Settings, HealthStatus? LatestHealth, DirectionOutcome? LivePlay, DirectionOutcome? LiveDesktop, bool? PlayScreenConnected, TransitionJournal? Journal = null, DateTimeOffset? Now = null, bool Transitioning = false);
 
 public static class StatusPanel
 {
@@ -25,26 +25,29 @@ public static class StatusPanel
                 !haConfigured ? "Not configured" : detail is null ? "Not checked yet" : detail.Link switch { HomeAssistantLink.Connected => "Connected", HomeAssistantLink.TokenRejected => "Token rejected", _ => "Unreachable" }),
             TvRemote(tvConfigured, detail),
             PlayScreen(settings, input.PlayScreenConnected),
-            LastSwitch(input),
+            Direction("Play mode", nameof(Automation.StationMode.Target), "Ready", input.LivePlay, input),
+            Direction("Back to desktop", nameof(Automation.StationMode.Desktop), "Restored", input.LiveDesktop, input),
         };
         return lines;
     }
 
-    // The live result of this run wins; after a restart the persisted journal entry stands in, with its age.
-    private static StatusLine LastSwitch(StatusInputs input)
+    // Per direction: this run's result wins, then a run that never finished, then the persisted last result, so a failed Play stays after a later desktop return.
+    private static StatusLine Direction(string name, string intent, string success, DirectionOutcome? live, StatusInputs input)
     {
-        if (input.SwitchFailure is not null) return new("Last switch", StatusSeverity.Problem, input.SwitchFailure);
-        if (input.LastSwitchSuccess is not null) return new("Last switch", StatusSeverity.Ok, input.LastSwitchSuccess);
-        if (input.Transitioning) return new("Last switch", StatusSeverity.NotApplicable, "Switching now");
-        if (input.Journal is not { } entry) return new("Last switch", StatusSeverity.NotApplicable, "No switch yet");
-
-        bool toPlay = entry.Intent == nameof(Automation.StationMode.Target);
-        string age = Age((input.Now ?? DateTimeOffset.UtcNow) - entry.UpdatedAt);
-        if (!entry.Completed) return new("Last switch", StatusSeverity.NotApplicable, $"Interrupted: {(toPlay ? "Play mode" : "Return to desktop")}, {age}");
-        if (entry.Stage == nameof(Automation.TransitionStage.Completed)) return new("Last switch", StatusSeverity.Ok, $"{(toPlay ? "Play mode ready" : "Desktop restored")}, {age}");
-        string reason = entry.FailureSummary ?? $"{(toPlay ? "Play mode failed" : "Return to desktop failed")}: {entry.RedactedDetail}".TrimEnd(':', ' ');
-        return new("Last switch", StatusSeverity.Problem, $"{reason} ({age})");
+        DateTimeOffset now = input.Now ?? DateTimeOffset.UtcNow;
+        if (live is not null) return Render(name, success, live.Failure, now - live.At);
+        TransitionJournalEntry? last = input.Journal?.Last(intent);
+        if (!input.Transitioning && input.Journal?.InFlight is { } running && running.Intent == intent && (last is null || running.UpdatedAt > last.UpdatedAt))
+            return new(name, StatusSeverity.NotApplicable, $"Interrupted, {Age(now - running.UpdatedAt)}");
+        if (last is null) return new(name, StatusSeverity.NotApplicable, "Not used yet");
+        bool toPlay = intent == nameof(Automation.StationMode.Target);
+        bool ok = last.Stage == nameof(Automation.TransitionStage.Completed);
+        string? failure = ok ? null : last.FailureSummary ?? $"{(toPlay ? "Play mode failed" : "Return to desktop failed")}: {last.RedactedDetail}".TrimEnd(':', ' ');
+        return Render(name, success, failure, now - last.UpdatedAt);
     }
+
+    private static StatusLine Render(string name, string success, string? failure, TimeSpan elapsed) =>
+        failure is null ? new(name, StatusSeverity.Ok, $"{success}, {Age(elapsed)}") : new(name, StatusSeverity.Problem, $"{failure} ({Age(elapsed)})");
 
     private static string Age(TimeSpan elapsed) => elapsed switch
     {

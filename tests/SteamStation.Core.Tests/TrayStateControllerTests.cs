@@ -1,5 +1,6 @@
 using Xunit;
 using SteamStation.Core;
+using SteamStation.Core.Automation;
 
 namespace SteamStation.Core.Tests;
 
@@ -45,7 +46,7 @@ public sealed class TrayStateControllerTests
     public void FailureKeepsItsReasonThroughHealthRecoveryAndDetectionUntilASuccessfulTransition()
     {
         var controller = new TrayStateController();
-        Assert.Equal(ApplicationVisualState.Error, controller.FailTransition(controller.BeginTransition(), "Play mode failed: x."));
+        Assert.Equal(ApplicationVisualState.Error, controller.FailTransition(controller.BeginTransition(), StationMode.Target, "Play mode failed: x."));
         Assert.Equal("Play mode failed: x.", controller.FailureReason);
 
         controller.SetHealth(new HealthStatus(false, "x"));
@@ -64,7 +65,7 @@ public sealed class TrayStateControllerTests
         long older = controller.BeginTransition();
         long newer = controller.BeginTransition();
 
-        Assert.Equal(ApplicationVisualState.Transition, controller.FailTransition(older, "old"));
+        Assert.Equal(ApplicationVisualState.Transition, controller.FailTransition(older, StationMode.Target, "old"));
         Assert.Equal(ApplicationVisualState.Transition, controller.CompleteTransition(older, ApplicationVisualState.Desktop));
         Assert.True(controller.IsTransitioning);
         Assert.Null(controller.FailureReason);
@@ -80,5 +81,17 @@ public sealed class TrayStateControllerTests
         controller.SetDetected(ApplicationVisualState.Desktop);
         Assert.True(controller.IsTransitioning);
         Assert.True(controller.IsCurrent(transition));
+    }
+
+    [Fact]
+    public void ResultsAreRememberedPerDirectionAndADesktopReturnDoesNotReplaceAFailedPlay()
+    {
+        var controller = new TrayStateController();
+        controller.FailTransition(controller.BeginTransition(), StationMode.Target, "Play mode failed: x.");
+        long back = controller.BeginTransition();
+        controller.CompleteTransition(back, ApplicationVisualState.Desktop);
+        Assert.Equal("Play mode failed: x.", controller.PlayOutcome?.Failure);
+        Assert.NotNull(controller.DesktopOutcome);
+        Assert.Null(controller.DesktopOutcome.Failure);
     }
 }

@@ -18,7 +18,7 @@ public sealed class DiagnosticExporter : IDiagnosticExporter
         await using FileStream output = new(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.Asynchronous);
         using var archive = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true);
         await AddFileAsync(archive, _paths.SettingsFile, "settings.json", cancellationToken).ConfigureAwait(false);
-        await AddFileAsync(archive, _paths.JournalFile, "last-operation.json", cancellationToken).ConfigureAwait(false);
+        await AddFileAsync(archive, _paths.JournalFile, "transitions.json", cancellationToken).ConfigureAwait(false);
         if (Directory.Exists(_paths.LogsDirectory))
             foreach (string log in Directory.EnumerateFiles(_paths.LogsDirectory, "*.jsonl"))
                 await AddFileAsync(archive, log, "logs/" + Path.GetFileName(log), cancellationToken).ConfigureAwait(false);

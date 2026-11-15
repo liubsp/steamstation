@@ -32,7 +32,7 @@ public sealed partial class MainPage : Page, IDisposable
     private readonly HealthMonitor _health;
     private readonly TrayStateController _trayState;
     private readonly ITransitionJournalStore _journal;
-    private TransitionJournalEntry? _journalEntry;
+    private TransitionJournal? _transitions;
     private bool? _playScreenConnected;
     private AppSettings _settings = new();
     private bool _pageDirty;
@@ -648,7 +648,7 @@ public sealed partial class MainPage : Page, IDisposable
 
     private void UpdateSetupStatus()
     {
-        IReadOnlyList<StatusLine> lines = StatusPanel.Build(new(_settings, _health.LatestResult, _trayState.FailureReason, _trayState.LastSwitchSuccess, _playScreenConnected, _journalEntry, null, _trayState.IsTransitioning));
+        IReadOnlyList<StatusLine> lines = StatusPanel.Build(new(_settings, _health.LatestResult, _trayState.PlayOutcome, _trayState.DesktopOutcome, _playScreenConnected, _transitions, null, _trayState.IsTransitioning));
         StatusList.Children.Clear();
         StatusList.Children.Add(new TextBlock { Text = "Status", FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextAlignment = TextAlignment.Right, Opacity = 0.7 });
         foreach (StatusLine line in lines)
@@ -678,8 +678,8 @@ public sealed partial class MainPage : Page, IDisposable
                 _playScreenConnected = (await _displays.EnumerateAsync()).Any(endpoint => endpoint.StableId == _settings.Displays.TargetDisplayId);
         }
         catch (Exception) { }
-        try { _journalEntry = await _journal.LoadAsync(); }
-        catch (Exception) { _journalEntry = null; }
+        try { _transitions = await _journal.LoadAsync(); }
+        catch (Exception) { _transitions = null; }
         UpdateSetupStatus();
     }
 

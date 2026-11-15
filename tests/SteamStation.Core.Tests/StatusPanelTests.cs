@@ -16,8 +16,8 @@ public sealed class StatusPanelTests
     private static HealthStatus Health(string? tvState, HomeAssistantLink link = HomeAssistantLink.Connected, bool missing = false) =>
         new(tvState is not "unavailable" && !missing && link == HomeAssistantLink.Connected, null, new HealthDetail(link, "remote.tv", tvState, missing));
 
-    private static StatusLine Line(AppSettings settings, string name, HealthStatus? health = null, string? failure = null, string? success = null, bool? play = null) =>
-        StatusPanel.Build(new(settings, health, failure, success, play)).Single(line => line.Name == name);
+    private static StatusLine Line(AppSettings settings, string name, HealthStatus? health = null, bool? play = null) =>
+        StatusPanel.Build(new(settings, health, null, null, play)).Single(line => line.Name == name);
 
     [Theory]
     [InlineData("off", StatusSeverity.Ok, "Off")]
@@ -59,47 +59,70 @@ public sealed class StatusPanelTests
         Assert.Equal(new StatusLine("Play screen", StatusSeverity.Attention, "Not selected"), Line(new AppSettings(), "Play screen", play: false));
     }
 
-    [Fact]
-    public void LastSwitchShowsTheFailureUntilASuccessReplacesIt()
-    {
-        Assert.Equal(new StatusLine("Last switch", StatusSeverity.Problem, "Play mode failed: x."), Line(Configured(), "Last switch", failure: "Play mode failed: x.", success: "Desktop restored"));
-        Assert.Equal(new StatusLine("Last switch", StatusSeverity.Ok, "Play mode ready"), Line(Configured(), "Last switch", success: "Play mode ready"));
-        Assert.Equal(new StatusLine("Last switch", StatusSeverity.NotApplicable, "No switch yet"), Line(Configured(), "Last switch"));
-    }
-
     private static readonly DateTimeOffset Now = new(2026, 11, 15, 12, 0, 0, TimeSpan.Zero);
 
-    private static StatusLine Persisted(string intent, string stage, bool completed, TimeSpan age, string? detail = null, string? summary = null, string? failure = null, string? success = null) =>
-        StatusPanel.Build(new(Configured(), null, failure, success, null, new TransitionJournalEntry(Guid.NewGuid(), intent, stage, Now - age, completed, detail, summary), Now)).Single(line => line.Name == "Last switch");
+    private static TransitionJournalEntry Entry(string intent, bool ok, TimeSpan age, string? summary = null, bool completed = true, string? detail = null) =>
+        new(Guid.NewGuid(), intent, ok || !completed ? "Completed" : "Failed", Now - age, completed, detail, summary);
+
+    private static List<StatusLine> Directions(TransitionJournal? journal, DirectionOutcome? livePlay = null, DirectionOutcome? liveDesktop = null, bool transitioning = false) =>
+        StatusPanel.Build(new(Configured(), null, livePlay, liveDesktop, null, journal, Now, transitioning)).Where(line => line.Name is "Play mode" or "Back to desktop").ToList();
 
     [Fact]
-    public void LastSwitchFallsBackToTheJournalWithItsAge()
+    public void NeverRunDirectionsAreGreyNotUsedYet() =>
+        Assert.Equal(
+            [new StatusLine("Play mode", StatusSeverity.NotApplicable, "Not used yet"), new StatusLine("Back to desktop", StatusSeverity.NotApplicable, "Not used yet")],
+            Directions(null));
+
+    [Fact]
+    public void EachDirectionShowsItsOwnPersistedResultWithAge() =>
+        Assert.Equal(
+            [new StatusLine("Play mode", StatusSeverity.Ok, "Ready, 12 min ago"), new StatusLine("Back to desktop", StatusSeverity.Ok, "Restored, 3 h ago")],
+            Directions(new(null, Entry("Target", true, TimeSpan.FromMinutes(12)), Entry("Desktop", true, TimeSpan.FromHours(3)))));
+
+    [Fact]
+    public void AFailedPlayStaysRedAfterASuccessfulDesktopReturn()
     {
-        Assert.Equal(new StatusLine("Last switch", StatusSeverity.Ok, "Play mode ready, 12 min ago"), Persisted("Target", "Completed", true, TimeSpan.FromMinutes(12)));
-        Assert.Equal(new StatusLine("Last switch", StatusSeverity.Ok, "Desktop restored, just now"), Persisted("Desktop", "Completed", true, TimeSpan.FromSeconds(5)));
-        Assert.Equal("Desktop restored, 3 h ago", Persisted("Desktop", "Completed", true, TimeSpan.FromHours(3)).Text);
-        Assert.Equal("Desktop restored, 2 d ago", Persisted("Desktop", "Completed", true, TimeSpan.FromDays(2)).Text);
+        var lines = Directions(new(null, Entry("Target", false, TimeSpan.FromMinutes(30), "Play mode failed: the TV did not become ready."), Entry("Desktop", true, TimeSpan.FromMinutes(23))));
+        Assert.Equal(new StatusLine("Play mode", StatusSeverity.Problem, "Play mode failed: the TV did not become ready. (30 min ago)"), lines[0]);
+        Assert.Equal(new StatusLine("Back to desktop", StatusSeverity.Ok, "Restored, 23 min ago"), lines[1]);
     }
 
     [Fact]
-    public void PersistedFailuresAreRedWithTheirReason()
+    public void ADesktopReturnWithUnconfirmedTvIsAFailureAndRawDetailIsTheFallback()
     {
-        Assert.Equal(new StatusLine("Last switch", StatusSeverity.Problem, "Play mode failed: the TV did not become ready. (4 min ago)"), Persisted("Target", "Failed", true, TimeSpan.FromMinutes(4), "raw", "Play mode failed: the TV did not become ready."));
-        Assert.Equal(new StatusLine("Last switch", StatusSeverity.Problem, "Return to desktop failed: boom (1 min ago)"), Persisted("Desktop", "Failed", true, TimeSpan.FromMinutes(1), "boom"));
+        Assert.Equal(new StatusLine("Back to desktop", StatusSeverity.Problem, "Desktop restored, but the TV could not be confirmed off: x. (just now)"), Directions(new(null, null, Entry("Desktop", false, TimeSpan.Zero, "Desktop restored, but the TV could not be confirmed off: x.")))[1]);
+        Assert.Equal("Return to desktop failed: boom (1 min ago)", Directions(new(null, null, Entry("Desktop", false, TimeSpan.FromMinutes(1), detail: "boom")))[1].Text);
     }
 
     [Fact]
-    public void AnInFlightJournalEntryIsShownAsInterrupted() =>
-        Assert.Equal(new StatusLine("Last switch", StatusSeverity.NotApplicable, "Interrupted: Play mode, 8 min ago"), Persisted("Target", "Starting", false, TimeSpan.FromMinutes(8)));
-
-    [Fact]
-    public void ALiveResultWinsOverTheJournal()
+    public void LiveResultsWinPerDirection()
     {
-        Assert.Equal("Play mode ready", Persisted("Desktop", "Failed", true, TimeSpan.FromMinutes(1), "x", success: "Play mode ready").Text);
-        Assert.Equal("Play mode failed: y.", Persisted("Desktop", "Completed", true, TimeSpan.FromMinutes(1), failure: "Play mode failed: y.").Text);
+        var lines = Directions(
+            new(null, Entry("Target", false, TimeSpan.FromHours(1), "old failure"), Entry("Desktop", false, TimeSpan.FromHours(1), "old failure")),
+            livePlay: new(null, Now - TimeSpan.FromMinutes(2)));
+        Assert.Equal(new StatusLine("Play mode", StatusSeverity.Ok, "Ready, 2 min ago"), lines[0]);
+        Assert.Equal(StatusSeverity.Problem, lines[1].Severity);
     }
 
     [Fact]
-    public void ASwitchInProgressIsReportedInsteadOfAStaleJournal() =>
-        Assert.Equal("Switching now", StatusPanel.Build(new(Configured(), null, null, null, null, new TransitionJournalEntry(Guid.NewGuid(), "Desktop", "Completed", Now, true), Now, true)).Single(line => line.Name == "Last switch").Text);
+    public void AnUnfinishedRunShowsInterruptedUnlessItIsRunningNow()
+    {
+        var journal = new TransitionJournal(Entry("Target", true, TimeSpan.FromMinutes(8), completed: false), Entry("Target", false, TimeSpan.FromDays(1), "old"), null);
+        Assert.Equal(new StatusLine("Play mode", StatusSeverity.NotApplicable, "Interrupted, 8 min ago"), Directions(journal)[0]);
+        Assert.Equal("Not used yet", Directions(journal)[1].Text);
+        Assert.Equal(StatusSeverity.Problem, Directions(journal, transitioning: true)[0].Severity);
+    }
+
+    [Fact]
+    public void JournalKeepsTheLastFinishedEntryPerDirectionAndClearsItsOwnInFlight()
+    {
+        TransitionJournalEntry running = Entry("Target", true, TimeSpan.Zero, completed: false);
+        TransitionJournalEntry failed = running with { Stage = "Failed", Completed = true, FailureSummary = "x" };
+        TransitionJournalEntry desktop = Entry("Desktop", true, TimeSpan.Zero);
+        TransitionJournal journal = new TransitionJournal().With(running).With(failed).With(desktop);
+        Assert.Null(journal.InFlight);
+        Assert.Equal(failed, journal.Target);
+        Assert.Equal(desktop, journal.Desktop);
+        Assert.Equal(running, journal.With(running).InFlight);
+    }
 }

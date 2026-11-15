@@ -1,3 +1,5 @@
+using SteamStation.Core.Automation;
+
 namespace SteamStation.Core;
 
 public enum ApplicationVisualState
@@ -8,13 +10,17 @@ public enum ApplicationVisualState
     Error,
 }
 
+/// <summary>The outcome of one direction (Play mode or return to desktop) in this run; <see cref="Failure"/> is null on success.</summary>
+public sealed record DirectionOutcome(string? Failure, DateTimeOffset At);
+
 public sealed class TrayStateController
 {
     private ApplicationVisualState _base = ApplicationVisualState.Desktop;
     private long _latestTransition;
     private bool _transitioning;
     private string? _failure;
-    private string? _lastSuccess;
+    private DirectionOutcome? _play;
+    private DirectionOutcome? _desktop;
     private HealthStatus _health = new(true);
 
     public ApplicationVisualState Effective =>
@@ -26,7 +32,8 @@ public sealed class TrayStateController
     public HealthStatus Health => _health;
     public string? HealthReason => _health.Healthy ? null : _health.Reason;
     public string? FailureReason => _failure;
-    public string? LastSwitchSuccess => _lastSuccess;
+    public DirectionOutcome? PlayOutcome => _play;
+    public DirectionOutcome? DesktopOutcome => _desktop;
 
     /// <summary>Starts a transition and returns its token; only the latest token may finish it.</summary>
     public long BeginTransition()
@@ -44,16 +51,19 @@ public sealed class TrayStateController
         _base = state;
         _transitioning = false;
         _failure = null;
-        _lastSuccess = state == ApplicationVisualState.TargetActive ? "Play mode ready" : "Desktop restored";
+        var outcome = new DirectionOutcome(null, DateTimeOffset.UtcNow);
+        if (state == ApplicationVisualState.TargetActive) _play = outcome; else _desktop = outcome;
         return Effective;
     }
 
     /// <summary>Ends the transition with a sticky failure that stays until the next successful transition. Ignored unless <paramref name="transition"/> is the latest.</summary>
-    public ApplicationVisualState FailTransition(long transition, string reason)
+    public ApplicationVisualState FailTransition(long transition, StationMode mode, string reason)
     {
         if (!IsCurrent(transition)) return Effective;
         _transitioning = false;
         _failure = reason;
+        var outcome = new DirectionOutcome(reason, DateTimeOffset.UtcNow);
+        if (mode == StationMode.Target) _play = outcome; else _desktop = outcome;
         return Effective;
     }
 

@@ -254,6 +254,7 @@ public sealed class StorageAndDiagnosticsTests : IDisposable
         var paths = new LocalAppDataPaths(_root);
         var journal = new TransitionJournalStore(paths);
         await journal.SaveAsync(new TransitionJournalEntry(Guid.NewGuid(), "enter", "started", DateTimeOffset.UtcNow, false, "Bearer journal-secret"));
+        Assert.Equal("enter", (await journal.LoadAsync()).InFlight?.Intent);
         Directory.CreateDirectory(paths.LogsDirectory);
         await File.WriteAllTextAsync(Path.Combine(paths.LogsDirectory, "app.jsonl"), "{\"password\":\"log-secret\"}");
         await File.WriteAllTextAsync(paths.SettingsFile, JsonSerializer.Serialize(new AppSettings()));

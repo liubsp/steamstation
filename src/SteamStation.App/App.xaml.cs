@@ -290,7 +290,7 @@ public partial class App : Application, IDisposable
         else
         {
             message = TransitionFailureText.Describe(mode, result);
-            controller.FailTransition(transition, message);
+            controller.FailTransition(transition, mode, message);
             _services.GetRequiredService<IAppLogger>().Info("TransitionFailed", result.Message);
         }
         UpdateTray(message);
