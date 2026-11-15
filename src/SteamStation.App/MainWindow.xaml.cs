@@ -18,7 +18,7 @@ public sealed partial class MainWindow : Window
         double scale = GetDpiForWindow(WindowNative.GetWindowHandle(this)) / 96d;
         DisplayArea area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary);
         int width = Math.Min((int)Math.Round(860 * scale), area.WorkArea.Width - 32);
-        int height = Math.Min((int)Math.Round(940 * scale), area.WorkArea.Height - 32);
+        int height = Math.Min((int)Math.Round(1060 * scale), area.WorkArea.Height - 32);
         AppWindow.Resize(new global::Windows.Graphics.SizeInt32(width, height));
         AppWindow.SetIcon("Assets/AppIcon.ico");
         AppWindow.Closing += OnClosing;
