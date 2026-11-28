@@ -34,7 +34,7 @@ public sealed class HealthMonitor
     }
 
     public HealthStatus Status { get; private set; } = new(true);
-    /// <summary>The latest completed check as observed, before the two-failure rule; null until one completes.</summary>
+    /// <summary>The latest completed check as observed, before reachability failures are debounced; null until one completes.</summary>
     public HealthStatus? LatestResult { get; private set; }
     public DateTimeOffset? LatestResultAt { get; private set; }
     public event Action<HealthStatus>? Changed;
@@ -95,9 +95,20 @@ public sealed class HealthMonitor
             _failures = 0;
             Apply(new HealthStatus(true));
         }
+        else if (IsDefiniteFailure(result))
+        {
+            _failures = 0;
+            Apply(result with { Reason = result.Reason ?? UnreachableReason });
+        }
         else if (++_failures >= FailuresBeforeUnhealthy)
             Apply(result with { Reason = result.Reason ?? UnreachableReason });
     }
+
+    private static bool IsDefiniteFailure(HealthStatus status) =>
+        status.Detail is { } detail &&
+        (detail.Link == HomeAssistantLink.TokenRejected ||
+         detail.TvMissing ||
+         string.Equals(detail.TvState, "unavailable", StringComparison.OrdinalIgnoreCase));
 
     private void Apply(HealthStatus status)
     {

@@ -7,11 +7,33 @@ public sealed class HealthMonitorTests
 {
     private static readonly HealthStatus Bad = new(false, "Home Assistant is unreachable");
     private static readonly HealthStatus Good = new(true);
+    private static readonly HealthStatus Unavailable = new(false, "TV remote remote.tv is unavailable in Home Assistant", new HealthDetail(HomeAssistantLink.Connected, "remote.tv", "unavailable"));
+
+    public static TheoryData<HealthStatus> DefiniteFailures =>
+        new()
+        {
+            Unavailable,
+            new(false, "Entity remote.tv was not found", new HealthDetail(HomeAssistantLink.Connected, "remote.tv", TvMissing: true)),
+            new(false, "Home Assistant rejected the saved token", new HealthDetail(HomeAssistantLink.TokenRejected)),
+        };
+
+    [Theory]
+    [MemberData(nameof(DefiniteFailures))]
+    public async Task DefiniteFailuresBecomeUnhealthyImmediately(HealthStatus failure)
+    {
+        var (monitor, _, changes) = Create(failure);
+
+        await monitor.CheckOnceAsync(CancellationToken.None);
+
+        Assert.Equal(failure, monitor.Status);
+        Assert.Equal([failure], changes);
+    }
 
     [Fact]
-    public async Task OneFailureStaysHealthyAndTwoFlip()
+    public async Task FirstUnreachableStaysHealthyAndSecondFlips()
     {
-        var (monitor, _, _) = Create(Bad, Bad);
+        var unreachable = new HealthStatus(false, HealthMonitor.UnreachableReason, new HealthDetail(HomeAssistantLink.Unreachable));
+        var (monitor, _, _) = Create(unreachable, unreachable);
         await monitor.CheckOnceAsync(CancellationToken.None);
         Assert.True(monitor.Status.Healthy);
         await monitor.CheckOnceAsync(CancellationToken.None);
@@ -30,10 +52,12 @@ public sealed class HealthMonitorTests
     [Fact]
     public async Task FirstSuccessRecovers()
     {
-        var (monitor, _, _) = Create(Bad, Bad, Good);
-        for (int i = 0; i < 3; i++) await monitor.CheckOnceAsync(CancellationToken.None);
+        var (monitor, _, changes) = Create(Unavailable, Good);
+        await monitor.CheckOnceAsync(CancellationToken.None);
+        await monitor.CheckOnceAsync(CancellationToken.None);
         Assert.True(monitor.Status.Healthy);
         Assert.Null(monitor.Status.Reason);
+        Assert.Equal([Unavailable, Good], changes);
     }
 
     [Fact]
