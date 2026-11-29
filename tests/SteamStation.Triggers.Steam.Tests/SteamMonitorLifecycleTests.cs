@@ -142,6 +142,85 @@ public sealed class SteamMonitorLifecycleTests
         Assert.Equal(captures, source.CaptureTimes.Count);
     }
 
+    [Fact]
+    public async Task SessionExitWaitCompletesOnceAfterConfirmedInactive()
+    {
+        var source = new FakeSource { Active = true };
+        var monitor = new SteamWindowMonitor(new(), TimeSpan.FromMilliseconds(30), TimeSpan.FromMilliseconds(30), TimeSpan.FromSeconds(10), source, TimeSpan.FromMilliseconds(5));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+
+        Task waiting = monitor.WaitForInactiveAsync(timeout.Token);
+        await WaitForCaptureAsync(source, timeout.Token);
+        source.Active = false;
+        source.Signal();
+
+        await waiting.WaitAsync(timeout.Token);
+        int captures = source.CaptureTimes.Count;
+        source.Signal();
+        await Task.Delay(50, timeout.Token);
+        Assert.True(source.Disposed);
+        Assert.Equal(captures, source.CaptureTimes.Count);
+    }
+
+    [Fact]
+    public async Task SessionExitWaitDoesNotTreatTheAssumedActiveSessionAsANewEntry()
+    {
+        var source = new FakeSource { Active = true };
+        var monitor = new SteamWindowMonitor(new(), TimeSpan.FromMilliseconds(20), TimeSpan.FromMilliseconds(20), TimeSpan.FromSeconds(10), source, TimeSpan.FromMilliseconds(5));
+        using var cancellation = new CancellationTokenSource();
+
+        Task waiting = monitor.WaitForInactiveAsync(cancellation.Token);
+        await WaitForCaptureAsync(source, cancellation.Token);
+        await Task.Delay(60, cancellation.Token);
+
+        Assert.False(waiting.IsCompleted);
+        cancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
+    }
+
+    [Fact]
+    public async Task SessionExitWaitIgnoresTransientInactiveObservation()
+    {
+        var source = new FakeSource { Active = true };
+        var monitor = new SteamWindowMonitor(new(), TimeSpan.FromMilliseconds(40), TimeSpan.FromMilliseconds(40), TimeSpan.FromSeconds(10), source, TimeSpan.FromMilliseconds(5));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+
+        Task waiting = monitor.WaitForInactiveAsync(timeout.Token);
+        await WaitForCaptureAsync(source, timeout.Token);
+        source.Active = false;
+        source.Signal();
+        await Task.Delay(15, timeout.Token);
+        source.Active = true;
+        source.Signal();
+        await Task.Delay(60, timeout.Token);
+        Assert.False(waiting.IsCompleted);
+
+        source.Active = false;
+        source.Signal();
+        await waiting.WaitAsync(timeout.Token);
+    }
+
+    [Fact]
+    public async Task CancellingSessionExitWaitDisposesItsSubscription()
+    {
+        var source = new FakeSource { Active = true };
+        var monitor = new SteamWindowMonitor(new(), TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(10), source, TimeSpan.FromMilliseconds(5));
+        using var cancellation = new CancellationTokenSource();
+
+        Task waiting = monitor.WaitForInactiveAsync(cancellation.Token);
+        await WaitForCaptureAsync(source, cancellation.Token);
+        cancellation.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
+        Assert.True(source.Disposed);
+    }
+
+    private static async Task WaitForCaptureAsync(FakeSource source, CancellationToken cancellationToken)
+    {
+        while (source.CaptureTimes.IsEmpty)
+            await Task.Delay(1, cancellationToken);
+    }
+
     private static async Task CollectAsync(SteamWindowMonitor monitor, ConcurrentQueue<TriggerStableState> changes, CancellationToken cancellationToken)
     {
         try

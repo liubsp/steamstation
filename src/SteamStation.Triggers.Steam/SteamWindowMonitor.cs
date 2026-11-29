@@ -15,13 +15,22 @@ public interface ISteamWindowObservationSource
 
 public sealed class SteamWindowMonitor : IAutomationTriggerProvider
 {
-    private readonly SteamMonitorStatus _status; private readonly TimeSpan _enterDelay; private readonly TimeSpan _exitDelay; private readonly TimeSpan _reconcileInterval; private readonly SteamDebouncer _debouncer; private readonly ISteamWindowObservationSource _source;
-    private static readonly TimeSpan CaptureInterval = TimeSpan.FromMilliseconds(250);
-    public SteamWindowMonitor(SteamMonitorStatus status, TimeSpan enterDelay, TimeSpan exitDelay, TimeSpan? reconcileInterval = null, ISteamWindowObservationSource? source = null)
-    { _status = status; _enterDelay = enterDelay; _exitDelay = exitDelay; _debouncer = new(enterDelay, exitDelay); _reconcileInterval = reconcileInterval ?? TimeSpan.FromSeconds(5); _source = source ?? new NativeSteamWindowObservationSource(); }
+    private readonly SteamMonitorStatus _status; private readonly TimeSpan _enterDelay; private readonly TimeSpan _exitDelay; private readonly TimeSpan _reconcileInterval; private readonly TimeSpan _captureInterval; private readonly ISteamWindowObservationSource _source;
+    public SteamWindowMonitor(SteamMonitorStatus status, TimeSpan enterDelay, TimeSpan exitDelay, TimeSpan? reconcileInterval = null, ISteamWindowObservationSource? source = null, TimeSpan? captureInterval = null)
+    { _status = status; _enterDelay = enterDelay; _exitDelay = exitDelay; _reconcileInterval = reconcileInterval ?? TimeSpan.FromSeconds(5); _source = source ?? new NativeSteamWindowObservationSource(); _captureInterval = captureInterval ?? TimeSpan.FromMilliseconds(250); }
 
-    public async IAsyncEnumerable<TriggerStateChanged> WatchAsync([EnumeratorCancellation] CancellationToken cancellationToken)
+    public IAsyncEnumerable<TriggerStateChanged> WatchAsync(CancellationToken cancellationToken) => WatchCoreAsync(initiallyActive: false, cancellationToken);
+
+    public async Task WaitForInactiveAsync(CancellationToken cancellationToken)
     {
+        await foreach (TriggerStateChanged change in WatchCoreAsync(initiallyActive: true, cancellationToken).ConfigureAwait(false))
+            if (change.State == TriggerStableState.Inactive)
+                return;
+    }
+
+    private async IAsyncEnumerable<TriggerStateChanged> WatchCoreAsync(bool initiallyActive, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        var debouncer = new SteamDebouncer(_enterDelay, _exitDelay, initiallyActive);
         var signals = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
         using IDisposable subscription = _source.Subscribe(() => signals.Writer.TryWrite(true));
         bool pending = true;
@@ -39,7 +48,7 @@ public sealed class SteamWindowMonitor : IAutomationTriggerProvider
                 TimeSpan wait = pending ? TimeSpan.Zero : due - now;
                 if (lastCapture is { } timestamp)
                 {
-                    TimeSpan cadenceWait = CaptureInterval - Stopwatch.GetElapsedTime(timestamp);
+                    TimeSpan cadenceWait = _captureInterval - Stopwatch.GetElapsedTime(timestamp);
                     if (cadenceWait > wait) wait = cadenceWait;
                 }
                 if (wait > TimeSpan.Zero)
@@ -70,15 +79,15 @@ public sealed class SteamWindowMonitor : IAutomationTriggerProvider
                 bool raw = match is not null;
                 string evidence = match is null ? $"No Big Picture match among {windows.Count} candidate windows" : $"{match.ProcessName}/{match.ClassName}/{match.Title}";
                 now = DateTimeOffset.UtcNow;
-                bool? changed = _debouncer.Observe(raw, now);
+                bool? changed = debouncer.Observe(raw, now);
                 reconcileAt = now + _reconcileInterval;
-                if (raw == _debouncer.Stable) { candidate = null; debounceAt = null; }
+                if (raw == debouncer.Stable) { candidate = null; debounceAt = null; }
                 else if (candidate != raw)
                 {
                     candidate = raw;
                     debounceAt = now + (raw ? _enterDelay : _exitDelay);
                 }
-                _status.Update(raw, _debouncer.Stable, evidence);
+                _status.Update(raw, debouncer.Stable, evidence);
                 if (changed is not null) yield return new(changed.Value ? TriggerStableState.Active : TriggerStableState.Inactive, DateTimeOffset.UtcNow, evidence);
             }
         }

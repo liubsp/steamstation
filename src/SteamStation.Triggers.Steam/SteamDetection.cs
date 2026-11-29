@@ -18,7 +18,7 @@ public sealed class SteamDebouncer
 {
     private readonly TimeSpan _enterDelay; private readonly TimeSpan _exitDelay;
     private bool? _candidate; private DateTimeOffset _candidateSince; private bool _stable;
-    public SteamDebouncer(TimeSpan enterDelay, TimeSpan exitDelay) => (_enterDelay, _exitDelay) = (enterDelay, exitDelay);
+    public SteamDebouncer(TimeSpan enterDelay, TimeSpan exitDelay, bool initiallyActive = false) => (_enterDelay, _exitDelay, _stable) = (enterDelay, exitDelay, initiallyActive);
     public bool Stable => _stable;
     public bool? Observe(bool active, DateTimeOffset now)
     {

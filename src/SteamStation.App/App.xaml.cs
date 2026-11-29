@@ -34,7 +34,11 @@ public partial class App : Application, IDisposable
     private bool _disposed;
     private Task? _steamMonitorTask;
     private CancellationTokenSource? _steamMonitorCancellation;
+    private Task<bool>? _playSessionExitTask;
+    private CancellationTokenSource? _playSessionExitCancellation;
     private readonly SemaphoreSlim _steamMonitorGate = new(1, 1);
+    private bool _automaticSteamMonitoringEnabled;
+    private bool? _loggedAutomaticSteamMonitoringPreference;
     private Task? _healthMonitorTask;
     private string _trayMessage = "Ready";
     private StationMode? _manualMode;
@@ -151,11 +155,21 @@ public partial class App : Application, IDisposable
         await _steamMonitorGate.WaitAsync();
         try
         {
-            if (enabled && (_steamMonitorTask is null || _steamMonitorTask.IsCompleted))
+            _automaticSteamMonitoringEnabled = enabled;
+            if (_loggedAutomaticSteamMonitoringPreference != enabled)
             {
-                _steamMonitorCancellation = CancellationTokenSource.CreateLinkedTokenSource(_services.GetRequiredService<ApplicationLifetime>().Stopping);
-                var monitor = new SteamWindowMonitor(_services.GetRequiredService<SteamMonitorStatus>(), SteamMonitoringDelay, SteamMonitoringDelay);
-                _steamMonitorTask = MonitorSteamAsync(monitor, _steamMonitorCancellation.Token);
+                _services.GetRequiredService<IAppLogger>().Info("SteamAutomaticMonitoringPreferenceChanged", enabled ? "enabled" : "disabled");
+                _loggedAutomaticSteamMonitoringPreference = enabled;
+            }
+            if (enabled)
+            {
+                await StopPlaySessionExitWatcherCoreAsync();
+                if (_steamMonitorTask is null || _steamMonitorTask.IsCompleted)
+                {
+                    _steamMonitorCancellation = CancellationTokenSource.CreateLinkedTokenSource(_services.GetRequiredService<ApplicationLifetime>().Stopping);
+                    var monitor = new SteamWindowMonitor(_services.GetRequiredService<SteamMonitorStatus>(), SteamMonitoringDelay, SteamMonitoringDelay);
+                    _steamMonitorTask = MonitorSteamAsync(monitor, _steamMonitorCancellation.Token);
+                }
             }
             else if (!enabled && _steamMonitorCancellation is not null)
             {
@@ -192,14 +206,19 @@ public partial class App : Application, IDisposable
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
         catch (Exception exception)
         {
-            _services.GetRequiredService<IAppLogger>().LogError("SteamMonitorFailed", exception);
-            _dispatcher?.TryEnqueue(() =>
-            {
-                const string reason = "Steam monitoring stopped unexpectedly: open Diagnostics for details.";
-                _services.GetRequiredService<TrayStateController>().ReportFault(reason);
-                UpdateTray(reason);
-            });
+            ReportSteamMonitoringFailure("SteamMonitorFailed", exception);
         }
+    }
+
+    private void ReportSteamMonitoringFailure(string eventName, Exception exception)
+    {
+        _services.GetRequiredService<IAppLogger>().LogError(eventName, exception);
+        _dispatcher?.TryEnqueue(() =>
+        {
+            const string reason = "Steam monitoring stopped unexpectedly: open Diagnostics for details.";
+            _services.GetRequiredService<TrayStateController>().ReportFault(reason);
+            UpdateTray(reason);
+        });
     }
     private void Dispatch(ApplicationCommand command)
     {
@@ -252,18 +271,108 @@ public partial class App : Application, IDisposable
 
     internal async Task StartPlayModeAsync()
     {
+        await StopPlaySessionExitWatcherAsync();
         _manualMode = StationMode.Target; _manualModeSuppressUntil = DateTimeOffset.UtcNow.AddMinutes(2);
-        try { Task launch = global::Windows.System.Launcher.LaunchUriAsync(new Uri("steam://open/bigpicture")).AsTask(); await Task.WhenAny(launch, Task.Delay(750)); await RunAutomationAsync(StationMode.Target); }
+        try
+        {
+            Task launch = global::Windows.System.Launcher.LaunchUriAsync(new Uri("steam://open/bigpicture")).AsTask();
+            await Task.WhenAny(launch, Task.Delay(750));
+            TransitionResult result = await RunAutomationAsync(StationMode.Target);
+            await ArmPlaySessionExitWatcherAsync(result);
+        }
         finally { _manualModeSuppressUntil = DateTimeOffset.UtcNow.AddSeconds(5); }
     }
 
     internal async Task ReturnToDesktopAsync()
     {
+        if (await StopPlaySessionExitWatcherAsync()) return;
         _manualMode = StationMode.Desktop; _manualModeSuppressUntil = DateTimeOffset.UtcNow.AddMinutes(2);
         try { Task launch = global::Windows.System.Launcher.LaunchUriAsync(new Uri("steam://close/bigpicture")).AsTask(); await Task.WhenAny(launch, Task.Delay(750)); await RunAutomationAsync(StationMode.Desktop); }
         finally { _manualModeSuppressUntil = DateTimeOffset.UtcNow.AddSeconds(5); }
     }
-    private async Task RunAutomationAsync(StationMode mode)
+
+    private async Task ArmPlaySessionExitWatcherAsync(TransitionResult playTransition)
+    {
+        await _steamMonitorGate.WaitAsync();
+        try
+        {
+            await StopPlaySessionExitWatcherCoreAsync();
+            if (!PlaySessionExitPolicy.ShouldArm(_automaticSteamMonitoringEnabled, playTransition)) return;
+            _playSessionExitCancellation = CancellationTokenSource.CreateLinkedTokenSource(_services.GetRequiredService<ApplicationLifetime>().Stopping);
+            CancellationToken cancellationToken = _playSessionExitCancellation.Token;
+            var monitor = new SteamWindowMonitor(_services.GetRequiredService<SteamMonitorStatus>(), SteamMonitoringDelay, SteamMonitoringDelay);
+            _playSessionExitTask = Task.Run(() => WatchPlaySessionExitAsync(monitor, cancellationToken));
+        }
+        finally { _steamMonitorGate.Release(); }
+    }
+
+    private async Task<bool> StopPlaySessionExitWatcherAsync()
+    {
+        await _steamMonitorGate.WaitAsync();
+        try { return await StopPlaySessionExitWatcherCoreAsync(); }
+        finally { _steamMonitorGate.Release(); }
+    }
+
+    private async Task<bool> StopPlaySessionExitWatcherCoreAsync()
+    {
+        if (_playSessionExitCancellation is null) return false;
+        _playSessionExitCancellation.Cancel();
+        bool handled = _playSessionExitTask is not null && await _playSessionExitTask;
+        _playSessionExitCancellation.Dispose();
+        _playSessionExitCancellation = null;
+        _playSessionExitTask = null;
+        return handled;
+    }
+
+    private async Task<bool> WatchPlaySessionExitAsync(SteamWindowMonitor monitor, CancellationToken cancellationToken)
+    {
+        IAppLogger logger = _services.GetRequiredService<IAppLogger>();
+        logger.Info("SteamPlaySessionExitWatcherStarted");
+        try
+        {
+            await monitor.WaitForInactiveAsync(cancellationToken).ConfigureAwait(false);
+            logger.Info("SteamPlaySessionExitDetected");
+            return await DispatchPlaySessionExitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { return false; }
+        catch (Exception exception)
+        {
+            ReportSteamMonitoringFailure("SteamPlaySessionExitWatcherFailed", exception);
+            return false;
+        }
+        finally { logger.Info("SteamPlaySessionExitWatcherStopped"); }
+    }
+
+    private Task<bool> DispatchPlaySessionExitAsync(CancellationToken cancellationToken)
+    {
+        var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        CancellationTokenRegistration registration = cancellationToken.Register(() => completion.TrySetCanceled(cancellationToken));
+        if (_dispatcher?.TryEnqueue(async () =>
+        {
+            if (cancellationToken.IsCancellationRequested || completion.Task.IsCompleted)
+            {
+                registration.Dispose();
+                return;
+            }
+            registration.Dispose();
+            if (cancellationToken.IsCancellationRequested || completion.Task.IsCompleted) return;
+            try
+            {
+                _services.GetRequiredService<TrayStateController>().SetDetected(ApplicationVisualState.Desktop);
+                UpdateTray("Steam Big Picture inactive");
+                TransitionResult result = await RunAutomationAsync(StationMode.Desktop);
+                completion.TrySetResult(result.Success);
+            }
+            catch (Exception exception) { completion.TrySetException(exception); }
+        }) != true)
+        {
+            registration.Dispose();
+            completion.TrySetException(new InvalidOperationException("The UI dispatcher is unavailable."));
+        }
+        return completion.Task;
+    }
+
+    private async Task<TransitionResult> RunAutomationAsync(StationMode mode)
     {
         TrayStateController controller = _services.GetRequiredService<TrayStateController>();
         long transition = controller.BeginTransition();
@@ -271,7 +380,7 @@ public partial class App : Application, IDisposable
         _window?.UpdateMessage(mode == StationMode.Target ? "Entering Play mode..." : "Entering Desktop mode...");
         TransitionResult result = await _services.GetRequiredService<AutomationService>().RequestAsync(mode);
         // A newer request owns the tray and the window message now.
-        if (result.Superseded || !controller.IsCurrent(transition)) return;
+        if (result.Superseded || !controller.IsCurrent(transition)) return result;
         string? warning = null;
         if (result.Success)
         {
@@ -279,7 +388,7 @@ public partial class App : Application, IDisposable
             if (_window is not null) await _window.RefreshSetupStatusAsync();
             if (mode == StationMode.Target && !await SteamBigPictureWindowActivator.MaximizeAndFocusAsync(TimeSpan.FromSeconds(15)))
                 warning = "Play mode is ready, but Steam Big Picture could not be brought to the front.";
-            if (!controller.IsCurrent(transition)) return;
+            if (!controller.IsCurrent(transition)) return result;
         }
         string message;
         if (result.Success)
@@ -295,6 +404,7 @@ public partial class App : Application, IDisposable
         }
         UpdateTray(message);
         _window?.UpdateMessage(message);
+        return result;
     }
 
     internal event Action? StatusChanged;
@@ -334,6 +444,7 @@ public partial class App : Application, IDisposable
     private async Task ShutdownAsync()
     {
         ApplicationLifetime lifetime = _services.GetRequiredService<ApplicationLifetime>();
+        await StopPlaySessionExitWatcherAsync();
         await SetSteamMonitoringAsync(false);
         await lifetime.StopAsync(_ => Task.CompletedTask);
         try
@@ -373,7 +484,14 @@ public partial class App : Application, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _playSessionExitCancellation?.Cancel();
+        if (_playSessionExitTask is not null)
+        {
+            try { _playSessionExitTask.GetAwaiter().GetResult(); }
+            catch (OperationCanceledException) { }
+        }
         _tray?.Dispose();
+        _playSessionExitCancellation?.Dispose();
         _steamMonitorCancellation?.Dispose();
         _steamMonitorGate.Dispose();
         _services.Dispose();
