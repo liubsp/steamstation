@@ -1,33 +1,53 @@
 name: build
+
 on:
   push:
   pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: read
+
 jobs:
   windows-x64:
     runs-on: windows-2025
-    permissions:
-      contents: read
+    defaults:
+      run:
+        shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 10.0.x
-      - run: dotnet restore SteamStation.sln
-      - run: dotnet format SteamStation.sln --no-restore --verify-no-changes
-      - run: dotnet test SteamStation.sln -c Release --no-restore
-      - run: pwsh -NoProfile -File scripts/Verify-Repository.ps1
-      - run: pwsh -NoProfile -File scripts/Build-Installer.ps1
-      - run: Get-FileHash artifacts/installer/SteamStation-Setup.exe -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  SteamStation-Setup.exe" } | Set-Content artifacts/installer/SHA256SUMS.txt
+          global-json-file: global.json
+      - uses: dtolnay/rust-toolchain@e7034d06f556bc56f6786eea364de027532b4da5 # Rust 1.89.0
+        with:
+          components: clippy, rustfmt
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: cargo-deny@0.20.2,cargo-about@0.9.3
+
+      - name: Check the engine's formatting
+        run: dotnet format --verify-no-changes
+      - name: Test the engine
+        run: dotnet test
+
+      - name: Check the app's formatting
+        run: cargo fmt --check
+        working-directory: app
+      - name: Check the app's licenses, bans, sources and advisories
+        run: cargo deny --locked check
+        working-directory: app
+      - name: Test the app
+        run: cargo test --all-targets --locked
+        working-directory: app
+      - name: Lint the app
+        run: cargo clippy --all-targets --locked -- -D warnings
+        working-directory: app
+
+      - name: Build the installer
+        run: sh scripts/build-installer.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: SteamStation-windows-x64-setup
-          path: |
-            artifacts/installer/SteamStation-Setup.exe
-            artifacts/installer/SHA256SUMS.txt
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        with:
-          name: SteamStation-windows-x64-symbols
-          path: artifacts/installer-payload/*.pdb
+          name: SteamStation-Setup
+          path: artifacts/installer/SteamStation-Setup.exe
           if-no-files-found: error

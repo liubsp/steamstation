@@ -1,45 +1,73 @@
 # Architecture
 
-SteamStation is a single-process, single-binary, tray-first WinUI 3 application for Windows 11 x64. The installed app and the development build use the same native code paths; no PowerShell prototype or recovery executable is invoked.
+SteamStation is two programs. The tray app shows the state and passes on what
+the user asks for. The engine is its child process without a window; it owns
+the settings and does the switching.
 
-## Projects
+```text
+SteamStation.exe  ── commands ──▶  SteamStation.Engine.exe ──▶ Windows displays and sound
+  tray, popup,                       settings, Steam watcher, ──▶ Home Assistant ──▶ TV
+  Settings        ◀── state ─────    transitions
+```
 
-- `SteamStation.App`: composition root, WinUI settings, tray menu, single-instance activation, startup registration, and automation orchestration.
-- `SteamStation.Core`: settings contracts, transition coordinator, display/control abstractions, validation, and diagnostics contracts.
-- `SteamStation.Windows`: native `QueryDisplayConfig` / `SetDisplayConfig` topology control, exact display-mode pins, DPAPI secret storage, atomic JSON settings, logging, diagnostics, and prototype-settings import.
-- `SteamStation.Triggers.Steam`: event-driven visible-window detection for Steam Big Picture with a low-frequency reconciliation pass and one internal two-second stabilization delay in both directions.
-- `SteamStation.HomeAssistant`: REST transport, entity discovery, verified power/readiness behavior, and certificate policy scoped to the configured host.
-- `SteamStation.Tcl`: the known-working TCL Google TV remote-key HDMI sequence.
-- `SteamStation.GoogleTv`: shared Google TV contracts used by the TCL implementation; it is not exposed as a separate input choice.
+They talk in JSON lines over the engine's standard input and output. After
+each change the engine sends its whole state, so the app keeps nothing that
+could disagree with it. The end of its input tells the engine to finish. When
+the engine ends on its own, the app says so and starts it again.
 
-## Runtime flow
+The protocol is `src/SteamStation.Engine/Protocol.cs` and
+`app/src/protocol.rs`. The examples in `tests/fixtures/engine/` hold both to
+the same shape.
 
-1. A visible stable Steam Big Picture window requests Play mode when automatic monitoring is enabled.
-2. Home Assistant powers the Play screen and confirms readiness.
-3. The TCL remote sequence selects the configured HDMI input.
-4. Windows activates only the explicitly selected Play screen.
-5. Optional exact resolution, refresh-rate, and HDR pins are applied.
-6. The Big Picture window is located again after the topology change, maximized, brought to the foreground, and verified.
-7. Leaving Big Picture requests Desktop mode: Windows activates every connected screen except the Play screen, then Home Assistant powers the Play screen off.
+## The tray app (`app/`)
 
-Identical quick actions in the tray and General page open or close Steam Big Picture; with monitoring off they invoke the same coordinator directly. Transitions are serialized, a newer request cancels an older one, and a failed Play transition attempts to restore Desktop mode before reporting an error.
+Rust, with [CPUI](https://crates.io/crates/cpui) for the windows.
 
-## Display model
+- `station`: the engine's state as the tray shows it: icon, tooltip, and which
+  problems are worth a notification.
+- `engine`: runs the engine and carries the lines.
+- `ui`: the event loop, the popup and the pages of Settings. The views take a
+  state and return actions, so tests and screenshots draw them without a
+  window.
+- `windows`: the native side: tray icon, hidden window, single instance,
+  startup entry.
 
-Only the Play screen is configured. It is never guessed. Its stable monitor-device path is retained while disconnected and resolves again when the screen returns. Desktop screens are the complement of that selection, so one or many desktop monitors are supported.
+One app runs per sign-in session. A second launch posts its request to the
+first one's hidden window and ends.
 
-Windows display inventory includes current mode, supported resolutions and refresh rates, and HDR capability. The settings page automatically preselects current supported values as optional pins. Missing screens and unsupported capabilities disable their controls without discarding saved configuration.
+## The engine (`src/`)
 
-## UI and state
+- `SteamStation.Engine`: the protocol, the commands on settings, and when to
+  switch.
+- `SteamStation.Core`: settings, their validation, and the coordinator that runs
+  a switch step by step, one at a time; a newer request cancels an older one.
+- `SteamStation.Windows`: displays, sound, DPAPI token storage, settings file,
+  logs, diagnostics, import.
+- `SteamStation.Triggers.Steam`: finds the Big Picture window from window events,
+  with a slow check behind them. A change counts once it has held two seconds.
+- `SteamStation.HomeAssistant`, `SteamStation.GoogleTv`, `SteamStation.Tcl`: the
+  REST client, the shared Google TV contracts, and the key sequence that selects
+  an HDMI input on a TCL TV.
 
-Navigation order is General, Displays, Play screen control. A persistent top-right setup indicator reports missing or unverified Play-screen, Home Assistant, and HDMI configuration. General contains automatic monitoring, startup, notifications, snapshots, and redacted-diagnostics export. Displays separates explicit Play-screen selection from optional quality pins; inactive displays never borrow another screen's mode list. Play screen control separates generic Home Assistant connection settings from method-specific options. Google TV (TCL), the only current method, uses one discovered remote entity for power, readiness, and HDMI navigation. Ordinary edits persist immediately. The token row alone requires an explicit Store or Replace action and protects an entered-but-unstored token on navigation or close.
+## Entering and leaving Play mode
 
-The tray item `Monitor Steam Big Picture automatically` is the same persisted setting as the General checkbox. It is checked when enabled. Toggling it starts or stops observation and updates an open General page; it never changes the tray icon. The icon represents only Desktop, Play active, Transition, or Error.
+1. Home Assistant turns the TV on and confirms that it is ready.
+2. The key sequence selects the HDMI input. It waits two seconds after the TV
+   is ready, presses Home twice (the first may only wake the TV or leave another
+   input), then opens the input list with F3.
+3. Windows shows the play screen alone, with the resolution, refresh rate and
+   HDR that Settings fix.
+4. Big Picture is found again, maximized and brought to the front.
+5. The sound goes to the first connected device of the list.
 
-Settings are atomically stored under `%LOCALAPPDATA%\SteamStation`. The Home Assistant token is encrypted with current-user DPAPI and is excluded from settings snapshots and diagnostics. Diagnostics use a Save dialog and redact credential-like data.
+Leaving shows every connected display but the play screen, restores the sound,
+and then turns the TV off. A failed entry leaves the same way.
 
-## Distribution
+The play screen is known by the path of its monitor device, which is kept while
+it is disconnected. All other displays are the desktop, so they need no setting.
 
-`scripts/Run-Development.ps1` publishes and launches the unpackaged self-contained app for iteration. `scripts/Build-Installer.ps1` produces one conventional per-user `SteamStation-Setup.exe`; it does not require MSIX, Developer Mode, or certificate trust.
+## Data
 
-After TV readiness is verified, the transition waits two seconds before sending any navigation command. The TCL sequence sends Home twice with a 2,000 ms settling interval: the first press may wake or leave the previous external input, while the second idempotent press establishes the launcher as the navigation baseline. It then waits 2,000 ms, requests the input selector with F3, and waits another 2,000 ms before the first Right key. Sign-in startup uses `--startup` and remains hidden in the tray; ordinary launches still open Settings.
+`%LOCALAPPDATA%\SteamStation` holds the settings as JSON, replaced atomically,
+the logs, the journal of switches, and the Home Assistant token, encrypted with
+DPAPI for the user.

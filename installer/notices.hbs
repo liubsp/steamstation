@@ -1,0 +1,17 @@
+Third-party software in SteamStation
+
+SteamStation includes the open-source packages below. Each license is followed
+by the packages it covers, then its text. The NOTICE files those packages ship
+and the notices of the .NET runtime follow the licenses.
+{{#each licenses}}
+
+================================================================================
+{{{name}}}
+
+Used by:
+{{#each used_by}}
+- {{{crate.name}}} {{{crate.version}}}{{#if crate.repository}} ({{{crate.repository}}}){{/if}}
+{{/each}}
+
+{{{text}}}
+{{/each}}

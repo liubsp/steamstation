@@ -1,0 +1,66 @@
+# Using SteamStation
+
+## Set up
+
+Settings open on the first start. The Overview page lists what is left:
+
+1. **Play screen**: choose the display that is the TV. SteamStation never
+   guesses it. Under *Picture in Play mode* you can fix the resolution, the
+   refresh rate and HDR; what you leave as it is, Windows decides. The choices
+   of a display that is off are those it had when it was last on.
+2. **TV control**: enter the address of Home Assistant and a long-lived access
+   token, choose the TV's remote and the HDMI port, then run both tests. A
+   successful switch counts as a test, too.
+3. **Sound** is optional: Play mode uses the first device of the list that is
+   connected. HDMI devices can appear some seconds after the picture;
+   SteamStation waits for them for up to 30 seconds.
+
+Everything is saved as you change it, except the access token, which waits
+for **Store**. It is encrypted for your Windows account and appears in no
+exported file.
+
+## Modes
+
+**Play mode** turns the TV on, selects its input, shows only the play screen
+and brings Big Picture to the front. **Desktop** shows every other connected
+display and turns the TV off. With *Automatic switching* on, the mode follows
+Big Picture. With it off, a Play mode you started from the tray still ends when
+Big Picture closes.
+
+Choosing the other mode during a switch turns it back. When Play mode can't be
+reached, SteamStation returns to the desktop and says why. Exiting while it
+enters Play mode brings the desktop back too; once in Play mode, it stays.
+
+The tray icon shows the desktop, Play mode, a switch in progress or a problem.
+SteamStation checks Home Assistant every minute without changing anything on
+the TV.
+
+## Command line
+
+`SteamStation.exe` hands these to the running app, or starts it with them:
+
+| Option | |
+| --- | --- |
+| none | Open Settings |
+| `--enter-tv` | Enter Play mode |
+| `--desktop` | Return to the desktop |
+| `--toggle-monitoring` | Turn automatic switching on or off |
+| `--diagnostics` | Open the page that saves diagnostics |
+| `--tray` | Start without opening Settings |
+| `--exit` | Exit, and wait until it has |
+
+## When something goes wrong
+
+- **No usable picture**: press Win+P and choose a layout. If SteamStation still
+  runs, choose Desktop in its popup.
+- **The sound stayed on the TV**: choose Desktop again, or pick the device in
+  Windows. Windows has no documented way for a program to change the device, so
+  an update of Windows may stop SteamStation from doing it.
+- **Something else**: General, *Diagnostics* saves the logs and settings
+  without tokens.
+
+## Update and uninstall
+
+Run a newer installer over the old one. Settings and the token stay. Uninstall
+in the Windows settings under Installed apps; `%LOCALAPPDATA%\SteamStation`
+stays until you delete it.

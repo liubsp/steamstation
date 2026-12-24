@@ -1,45 +1,47 @@
 # SteamStation
 
-SteamStation is an independent Windows 11 utility that moves a gaming PC between a multi-monitor desktop and a console-like Steam Big Picture setup. It is not affiliated with or endorsed by Valve Corporation.
+Turns a Windows gaming PC into a console when Steam Big Picture opens: it
+switches the TV on, selects the PC's HDMI input, moves the picture and the
+sound to the TV, and puts the desktop back when Big Picture closes.
 
-The tray-first, single-instance WinUI 3 app uses one explicitly selected Play screen. Play mode shows only that screen; Desktop mode shows every other connected screen. It installs with a conventional per-user setup wizard and has no runtime or build dependency on the former PowerShell prototype.
+| | Light | Dark |
+| --- | --- | --- |
+| Tray popup | ![Tray popup, light theme](docs/images/popup-light.png) | ![Tray popup, dark theme](docs/images/popup-dark.png) |
+| Overview | ![Overview page, light theme](docs/images/overview-light.png) | ![Overview page, dark theme](docs/images/overview-dark.png) |
+| Play screen | ![Play screen page, light theme](docs/images/play-screen-light.png) | ![Play screen page, dark theme](docs/images/play-screen-dark.png) |
+| Sound | ![Sound page, light theme](docs/images/sound-light.png) | ![Sound page, dark theme](docs/images/sound-dark.png) |
+| TV control | ![TV control page, light theme](docs/images/tv-control-light.png) | ![TV control page, dark theme](docs/images/tv-control-dark.png) |
 
-## Runtime requirement
+The screenshots show a made-up setup.
 
-- Windows 11 x64, build 26100 or later
+## What it needs
 
-End users do not need .NET, Visual Studio, Developer Mode, or certificate installation.
+- Windows 11, build 26100 or later, on x64.
+- A TCL TV with Google TV, connected to the PC by HDMI.
+- Home Assistant with that TV's remote in it, and a long-lived access token.
 
-## Fast development run
+## Quick start
 
-```powershell
-.\scripts\Run-Development.ps1
-```
+[Build the installer](docs/development.md) and run `SteamStation-Setup.exe`.
+It installs for your account only and needs no administrator rights. It isn't
+signed, so Windows SmartScreen may warn about an unknown publisher; choose
+**More info**, then **Run anyway**.
 
-Relaunch the existing build:
-
-```powershell
-.\scripts\Run-Development.ps1 -NoBuild
-```
-
-## Build and test
-
-```powershell
-dotnet restore .\SteamStation.sln
-dotnet format .\SteamStation.sln --no-restore --verify-no-changes
-dotnet test .\SteamStation.sln -c Release --no-restore
-.\scripts\Verify-Repository.ps1
-```
-
-Build the installer with `.\scripts\Build-Installer.ps1`. Output: `artifacts\installer\SteamStation-Setup.exe`.
+SteamStation opens its Settings, which list what is left to set up. After
+that it stays in the tray. Click its icon to change the mode, to turn
+automatic switching on or off, and to see how the TV and Home Assistant are.
 
 ## Documentation
 
-- [Product design](docs/design.md)
+- [Using SteamStation](docs/using.md): setup, modes, command line, recovery
 - [Architecture](docs/architecture.md)
 - [Supported integrations](docs/providers.md)
-- [Installation and recovery](docs/installation-and-recovery.md)
-- [Build and release](docs/build-and-release.md)
-- [Migration](docs/migration-from-powershell.md)
-- [Acceptance checklist](docs/acceptance-checklist.md)
-- [Implementation status](docs/implementation-progress.md)
+- [Development](docs/development.md): building, testing, releasing
+- [Importing settings](docs/importing.md)
+
+SteamStation is not affiliated with or endorsed by Valve, Microsoft, Google,
+TCL or Home Assistant.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
