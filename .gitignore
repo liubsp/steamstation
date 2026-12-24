@@ -10,3 +10,7 @@ artifacts/
 settings.json
 *.dpapi
 logs/
+/app/target/
+/.superpowers/
+/.local/
+/.tmp/
