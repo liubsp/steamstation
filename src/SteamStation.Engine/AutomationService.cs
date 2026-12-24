@@ -8,9 +8,9 @@ using SteamStation.HomeAssistant;
 using SteamStation.HomeAssistant.Providers;
 using SteamStation.Tcl;
 
-namespace SteamStation.App;
+namespace SteamStation.Engine;
 
-internal sealed class AutomationService : IDisposable
+internal sealed class AutomationService : IDeviceTests, IDisposable
 {
     private readonly ISettingsStore _settings;
     private readonly ISecretStore _secrets;

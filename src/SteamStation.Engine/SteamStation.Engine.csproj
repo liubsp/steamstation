@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <Version>2.0.0</Version>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType>embedded</DebugType>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="SteamStation.Engine.Tests" />
+    <ProjectReference Include="..\SteamStation.Core\SteamStation.Core.csproj" />
+    <ProjectReference Include="..\SteamStation.Windows\SteamStation.Windows.csproj" />
+    <ProjectReference Include="..\SteamStation.HomeAssistant\SteamStation.HomeAssistant.csproj" />
+    <ProjectReference Include="..\SteamStation.Triggers.Steam\SteamStation.Triggers.Steam.csproj" />
+    <ProjectReference Include="..\SteamStation.GoogleTv\SteamStation.GoogleTv.csproj" />
+    <ProjectReference Include="..\SteamStation.Tcl\SteamStation.Tcl.csproj" />
+  </ItemGroup>
+</Project>

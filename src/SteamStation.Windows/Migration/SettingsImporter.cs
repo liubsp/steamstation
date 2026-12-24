@@ -1,11 +1,13 @@
 using System.Text.Json;
 using SteamStation.Core.Configuration;
+using SteamStation.Windows.Storage;
 
 namespace SteamStation.Windows.Migration;
 
-public sealed record PrototypeImportPreview(AppSettings Settings, string RedactedSummary);
+public sealed record SettingsImport(AppSettings Settings, string Summary);
 
-public sealed class PrototypeSettingsImporter
+/// <summary>Reads settings SteamStation exported, or those of its PowerShell prototype. Either way the play screen and the TV must be confirmed again on this PC.</summary>
+public static class SettingsImporter
 {
     private static readonly HashSet<string> KnownKeys = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -19,13 +21,14 @@ public sealed class PrototypeSettingsImporter
         "SteamBigPictureExitConfirmations"
     };
 
-    public static async Task<PrototypeImportPreview> PreviewAsync(string selectedPath, CancellationToken cancellationToken = default)
+    public static async Task<SettingsImport> PreviewAsync(string selectedPath, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(selectedPath);
         await using FileStream stream = File.OpenRead(selectedPath);
         using JsonDocument document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
         if (document.RootElement.ValueKind != JsonValueKind.Object) throw new InvalidDataException("The selected snapshot must contain a JSON object.");
         JsonElement root = document.RootElement;
+        if (root.TryGetProperty("schemaVersion", out _)) return FromExport(document);
         var unknown = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
         foreach (JsonProperty property in root.EnumerateObject())
             if (!KnownKeys.Contains(property.Name) && !IsSensitiveName(property.Name)) unknown[property.Name] = SanitizeUnknown(property.Value);
@@ -83,8 +86,26 @@ public sealed class PrototypeSettingsImporter
         };
         SettingsValidationResult validation = SettingsValidator.Validate(settings);
         if (!validation.IsValid) throw new InvalidDataException(string.Join(" ", validation.Errors));
-        string summary = $"Provider: Home Assistant; input: {settings.Input.ProviderId}; display calibration required; {unknown.Count} unknown non-secret field(s) preserved.";
+        const string summary = "These are settings of the PowerShell prototype. They replace the current ones, except the Home Assistant token. Afterwards, choose the play screen and the TV remote and run the TV tests.";
         return new(settings, summary);
+    }
+
+    private static SettingsImport FromExport(JsonDocument document)
+    {
+        AppSettings exported;
+        try { exported = SettingsDocumentMigrator.DeserializeAndMigrate(document, new(JsonSerializerDefaults.Web)); }
+        catch (JsonException exception) { throw new InvalidDataException(exception.Message, exception); }
+        SettingsValidationResult validation = SettingsValidator.Validate(exported);
+        if (!validation.IsValid) throw new InvalidDataException(string.Join(" ", validation.Errors));
+        AppSettings settings = exported with
+        {
+            General = exported.General with { MonitorSteamAutomatically = false },
+            Displays = exported.Displays with { CalibrationRequired = true },
+            Control = exported.Control with { ConnectionVerified = false, PowerVerified = false },
+            Input = exported.Input with { SelectionVerified = false },
+            Audio = exported.Audio with { PendingRestoreDeviceId = null },
+        };
+        return new(settings, "Everything SteamStation saves is replaced, except the Home Assistant token. Afterwards, choose the play screen and run the TV tests again.");
     }
 
     private static JsonElement SanitizeUnknown(JsonElement value)

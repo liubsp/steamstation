@@ -33,7 +33,7 @@ public static class SettingsValidator
         if (settings.Displays.PinnedRefreshRate is { } refresh && refresh is < 24 or > 1000) errors.Add("Pinned refresh rate is invalid.");
         if (!string.IsNullOrWhiteSpace(settings.Control.BaseUrl) &&
             (!Uri.TryCreate(settings.Control.BaseUrl, UriKind.Absolute, out Uri? uri) || uri.Scheme is not ("http" or "https") || !string.IsNullOrEmpty(uri.UserInfo)))
-            errors.Add("Control URL must be an absolute HTTP or HTTPS URL.");
+            errors.Add("The Home Assistant address must start with http:// or https://.");
         if (settings.Input.TclHdmiNumber is < 1 or > 8) errors.Add("TCL HDMI number must be between 1 and 8.");
         if (settings.Timings.ReadyConfirmations is < 1 or > 20) errors.Add("Ready confirmations must be between 1 and 20.");
         if (settings.Input.TclMenuStartDelayMilliseconds is < 0 or > 60000 || settings.Input.TclMenuOpenDelayMilliseconds is < 0 or > 60000) errors.Add("TCL menu delays must be between 0 and 60000 milliseconds.");

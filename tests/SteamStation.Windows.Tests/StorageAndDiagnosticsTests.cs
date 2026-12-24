@@ -47,8 +47,8 @@ public sealed class StorageAndDiagnosticsTests : IDisposable
         const string configured = """
             {
               "schemaVersion": 5,
-              "general": { "monitorSteamAutomatically": true, "startAutomaticallyWhenSignedIn": true, "showNotifications": false, "setupCompleted": true },
-              "displays": { "desktopDisplayId": "desktop-screen", "targetDisplayId": "play-screen", "importedDesktopTopologyHint": "desktop-layout", "importedTargetTopologyHint": "play-layout", "calibrationRequired": false, "pinsInitialized": true, "pinnedWidth": 3840, "pinnedHeight": 2160, "pinnedRefreshRate": 120, "pinnedHdr": true },
+              "general": { "monitorSteamAutomatically": true, "showNotifications": false },
+              "displays": { "desktopDisplayId": "desktop-screen", "targetDisplayId": "play-screen", "importedDesktopTopologyHint": "desktop-layout", "importedTargetTopologyHint": "play-layout", "calibrationRequired": false, "pinnedWidth": 3840, "pinnedHeight": 2160, "pinnedRefreshRate": 120, "pinnedHdr": true },
               "control": { "providerId": "home-assistant", "baseUrl": "https://example.invalid", "allowUntrustedCertificate": true, "connectionVerified": true, "powerVerified": true, "powerEntityId": "remote.play_screen", "stateEntityId": "media_player.play_screen", "futureControl": { "enabled": true } },
               "input": { "providerId": "tcl-google-tv", "sourceEntityId": "media_player.play_screen", "sourceName": "HDMI 2", "remoteEntityId": "remote.play_screen", "remoteEntityName": "Play screen", "selectionVerified": true, "remoteCommand": "HDMI2", "scriptService": "script.play_input", "tclHdmiNumber": 2, "tclMenuStartDelayMilliseconds": 2300, "tclMenuOpenDelayMilliseconds": 2400, "tclMenuKeyDelaySeconds": 0.25, "futureInput": [1, 2] },
               "timings": { "powerCommandDelaySeconds": 4, "readyTimeoutSeconds": 40, "readyConfirmations": 3, "hdmiNegotiationSeconds": 7, "targetSettleSeconds": 3, "inputSettleSeconds": 4, "desktopRestoreSeconds": 5, "powerOffInitialDelaySeconds": 9, "powerOffTimeoutSeconds": 40, "powerOffRetrySeconds": 6, "powerOffStableSeconds": 9, "steamStartupTimeoutSeconds": 50, "steamMonitorPollMilliseconds": 1500, "steamExitConfirmations": 4 },
@@ -87,8 +87,8 @@ public sealed class StorageAndDiagnosticsTests : IDisposable
         const string configured = """
             {
               "schemaVersion": 6,
-              "general": { "monitorSteamAutomatically": true, "startAutomaticallyWhenSignedIn": true, "startMinimizedToTray": false, "showNotifications": false, "setupCompleted": true },
-              "displays": { "desktopDisplayId": "desktop-screen", "targetDisplayId": "play-screen", "importedDesktopTopologyHint": "desktop-layout", "importedTargetTopologyHint": "play-layout", "calibrationRequired": false, "pinsInitialized": true, "pinnedWidth": 3840, "pinnedHeight": 2160, "pinnedRefreshRate": 120, "pinnedHdr": true },
+              "general": { "monitorSteamAutomatically": true, "startMinimizedToTray": false, "showNotifications": false },
+              "displays": { "desktopDisplayId": "desktop-screen", "targetDisplayId": "play-screen", "importedDesktopTopologyHint": "desktop-layout", "importedTargetTopologyHint": "play-layout", "calibrationRequired": false, "pinnedWidth": 3840, "pinnedHeight": 2160, "pinnedRefreshRate": 120, "pinnedHdr": true },
               "control": { "providerId": "home-assistant", "baseUrl": "https://example.invalid", "allowUntrustedCertificate": true, "connectionVerified": true, "powerVerified": true, "powerEntityId": "remote.play_screen", "stateEntityId": "media_player.play_screen", "futureControl": { "enabled": true } },
               "input": { "providerId": "tcl-google-tv", "sourceEntityId": "media_player.play_screen", "sourceName": "HDMI 2", "remoteEntityId": "remote.play_screen", "remoteEntityName": "Play screen", "selectionVerified": true, "remoteCommand": "HDMI2", "scriptService": "script.play_input", "tclHdmiNumber": 2, "tclMenuStartDelayMilliseconds": 2300, "tclMenuOpenDelayMilliseconds": 2400, "tclMenuKeyDelaySeconds": 0.25, "futureInput": [1, 2] },
               "timings": { "powerCommandDelaySeconds": 4, "readyTimeoutSeconds": 40, "readyConfirmations": 3, "hdmiNegotiationSeconds": 7, "targetSettleSeconds": 3, "inputSettleSeconds": 4, "desktopRestoreSeconds": 5, "powerOffInitialDelaySeconds": 9, "powerOffTimeoutSeconds": 40, "powerOffRetrySeconds": 6, "powerOffStableSeconds": 9, "steamStartupTimeoutSeconds": 50, "steamMonitorPollMilliseconds": 1500, "steamExitConfirmations": 4 },
@@ -270,13 +270,13 @@ public sealed class StorageAndDiagnosticsTests : IDisposable
     public async Task PrototypeImportUsesDefaultsPreservesUnknownAndRequiresCalibration()
     {
         string fixture = Path.Combine(AppContext.BaseDirectory, "fixtures", "current-import-source.json");
-        PrototypeImportPreview preview = await PrototypeSettingsImporter.PreviewAsync(fixture);
+        SettingsImport preview = await SettingsImporter.PreviewAsync(fixture);
         Assert.Equal("tcl-google-tv", preview.Settings.Input.ProviderId);
         Assert.Equal(2000, preview.Settings.Input.TclMenuOpenDelayMilliseconds);
         Assert.Equal(8, preview.Settings.Timings.PowerOffInitialDelaySeconds);
         Assert.Equal(8, preview.Settings.Timings.PowerOffStableSeconds);
         Assert.True(preview.Settings.Displays.CalibrationRequired);
-        Assert.DoesNotContain("ha.invalid.example", preview.RedactedSummary, StringComparison.Ordinal);
+        Assert.DoesNotContain("ha.invalid.example", preview.Summary, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -290,7 +290,7 @@ public sealed class StorageAndDiagnosticsTests : IDisposable
         Directory.CreateDirectory(_root);
         string path = Path.Combine(_root, method + ".json");
         await File.WriteAllTextAsync(path, JsonSerializer.Serialize(new { InputMethod = method }));
-        PrototypeImportPreview preview = await PrototypeSettingsImporter.PreviewAsync(path);
+        SettingsImport preview = await SettingsImporter.PreviewAsync(path);
         Assert.Equal(expected, preview.Settings.Input.ProviderId);
     }
 
@@ -320,7 +320,7 @@ public sealed class StorageAndDiagnosticsTests : IDisposable
         Directory.CreateDirectory(_root);
         string path = Path.Combine(_root, "snapshot.json");
         await File.WriteAllTextAsync(path, "{\"HaUrl\":\"https://example.invalid\",\"CustomValue\":{\"token\":\"nested-secret\",\"value\":42},\"CustomToken\":\"secret\"}");
-        PrototypeImportPreview preview = await PrototypeSettingsImporter.PreviewAsync(path);
+        SettingsImport preview = await SettingsImporter.PreviewAsync(path);
         Assert.True(preview.Settings.UnknownImportedProperties.ContainsKey("CustomValue"));
         Assert.False(preview.Settings.UnknownImportedProperties.ContainsKey("CustomToken"));
         Assert.DoesNotContain("nested-secret", preview.Settings.UnknownImportedProperties["CustomValue"].GetRawText(), StringComparison.Ordinal);

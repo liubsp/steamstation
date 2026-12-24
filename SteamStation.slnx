@@ -1,0 +1,21 @@
+<Solution>
+  <Configurations>
+    <Platform Name="x64" />
+  </Configurations>
+  <Folder Name="/src/">
+    <Project Path="src/SteamStation.Core/SteamStation.Core.csproj" />
+    <Project Path="src/SteamStation.Engine/SteamStation.Engine.csproj" />
+    <Project Path="src/SteamStation.GoogleTv/SteamStation.GoogleTv.csproj" />
+    <Project Path="src/SteamStation.HomeAssistant/SteamStation.HomeAssistant.csproj" />
+    <Project Path="src/SteamStation.Tcl/SteamStation.Tcl.csproj" />
+    <Project Path="src/SteamStation.Triggers.Steam/SteamStation.Triggers.Steam.csproj" />
+    <Project Path="src/SteamStation.Windows/SteamStation.Windows.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/SteamStation.Core.Tests/SteamStation.Core.Tests.csproj" />
+    <Project Path="tests/SteamStation.Engine.Tests/SteamStation.Engine.Tests.csproj" />
+    <Project Path="tests/SteamStation.HomeAssistant.Tests/SteamStation.HomeAssistant.Tests.csproj" />
+    <Project Path="tests/SteamStation.Triggers.Steam.Tests/SteamStation.Triggers.Steam.Tests.csproj" />
+    <Project Path="tests/SteamStation.Windows.Tests/SteamStation.Windows.Tests.csproj" />
+  </Folder>
+</Solution>

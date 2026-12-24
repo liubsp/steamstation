@@ -15,8 +15,8 @@ public sealed class AudioDeviceListsTests
     {
         IReadOnlyList<AudioChoice> choices = AudioDeviceLists.AddChoices([A, new AudioDevice("DEVICE-B", "Beta live")], [B, C], [A]);
         Assert.Collection(choices,
-            live => { Assert.Equal("Beta live", live.Label); Assert.True(live.Connected); },
-            absent => { Assert.Equal("Gamma (not connected)", absent.Label); Assert.False(absent.Connected); });
+            live => { Assert.Equal("Beta live", live.Device.Name); Assert.True(live.Connected); },
+            absent => { Assert.Equal("Gamma", absent.Device.Name); Assert.False(absent.Connected); });
     }
 
     [Fact]
@@ -24,18 +24,7 @@ public sealed class AudioDeviceListsTests
     {
         AudioChoice choice = Assert.Single(AudioDeviceLists.AddChoices(null, [A], []));
         Assert.Null(choice.Connected);
-        Assert.Equal("Alpha", choice.Label);
-    }
-
-    [Fact]
-    public void ForgettingAKnownDeviceSurvivesLaterPageSaves()
-    {
-        var stored = new AppSettings { Audio = new AudioSettings { Priority = [A], Known = [A, B] } };
-        AppSettings afterForget = stored with { Audio = stored.Audio with { Known = AudioDeviceLists.Remove(stored.Audio.Known, B.Id) } };
-        AppSettings pageCopy = afterForget with { General = afterForget.General with { ShowNotifications = false } };
-        AppSettings saved = SettingsMerge.TakeObservations(pageCopy, afterForget);
-        Assert.Equal([A], saved.Audio.Known);
-        Assert.Equal([A], saved.Audio.Priority);
+        Assert.Equal("Alpha", choice.Device.Name);
     }
 
     [Fact]

@@ -12,6 +12,6 @@
     </PackageReference>
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\build\SteamStation.ToolchainValidation\SteamStation.ToolchainValidation.csproj" />
+    <ProjectReference Include="..\..\src\SteamStation.Engine\SteamStation.Engine.csproj" />
   </ItemGroup>
 </Project>

@@ -42,12 +42,12 @@ public sealed class SettingsObservationSinkTests
         var sink = new SettingsObservationSink(serialized);
         Task[] work =
         [
-            serialized.UpdateAsync(settings => settings with { General = settings.General with { SetupCompleted = true } }),
+            serialized.UpdateAsync(settings => settings with { General = settings.General with { MonitorSteamAutomatically = true } }),
             sink.SetPendingAudioRestoreAsync("previous", default),
             sink.ObserveAudioDevicesAsync([Dac], default),
         ];
         await Task.WhenAll(work);
-        Assert.True(store.Current.General.SetupCompleted);
+        Assert.True(store.Current.General.MonitorSteamAutomatically);
         Assert.Equal("previous", store.Current.Audio.PendingRestoreDeviceId);
         Assert.Equal([Dac], store.Current.Audio.Known);
     }
@@ -63,20 +63,6 @@ public sealed class SettingsObservationSinkTests
         Assert.Equal(0, store.Saves);
     }
 
-    [Fact]
-    public void TakeObservationsKeepsPageEditsButUsesStoredObservationFields()
-    {
-        AppSettings page = new() { General = new() { SetupCompleted = true }, Audio = new() { Priority = [Tv], Known = [], PendingRestoreDeviceId = "stale" }, Displays = new() { PinnedWidth = 1920, KnownModes = [] } };
-        AppSettings stored = new() { Audio = new() { Priority = [], Known = [Dac], PendingRestoreDeviceId = "fresh" }, Displays = new() { KnownModes = [new(3840, 2160, 120, true)], KnownHdrSupported = true } };
-        AppSettings merged = SettingsMerge.TakeObservations(page, stored);
-        Assert.True(merged.General.SetupCompleted);
-        Assert.Equal([Tv], merged.Audio.Priority);
-        Assert.Equal(1920, merged.Displays.PinnedWidth);
-        Assert.Equal([Dac], merged.Audio.Known);
-        Assert.Equal("fresh", merged.Audio.PendingRestoreDeviceId);
-        Assert.Equal(stored.Displays.KnownModes, merged.Displays.KnownModes);
-        Assert.True(merged.Displays.KnownHdrSupported);
-    }
     private sealed class MemoryStore(AppSettings initial) : ISettingsStore
     {
         public AppSettings Current { get; private set; } = initial;

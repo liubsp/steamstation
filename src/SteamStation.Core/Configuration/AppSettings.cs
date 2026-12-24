@@ -22,10 +22,8 @@ public sealed record AppSettings
 public sealed record GeneralSettings
 {
     public bool MonitorSteamAutomatically { get; init; }
-    public bool StartAutomaticallyWhenSignedIn { get; init; }
     public bool StartMinimizedToTray { get; init; } = true;
     public bool ShowNotifications { get; init; } = true;
-    public bool SetupCompleted { get; init; }
 }
 
 public sealed record DisplaySettings
@@ -35,7 +33,6 @@ public sealed record DisplaySettings
     public string? ImportedDesktopTopologyHint { get; init; }
     public string? ImportedTargetTopologyHint { get; init; }
     public bool CalibrationRequired { get; init; } = true;
-    public bool PinsInitialized { get; init; }
     public int? PinnedWidth { get; init; }
     public int? PinnedHeight { get; init; }
     public int? PinnedRefreshRate { get; init; }

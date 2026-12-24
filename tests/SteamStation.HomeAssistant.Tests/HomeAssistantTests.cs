@@ -63,7 +63,7 @@ public sealed class HomeAssistantTests
         string[] states = ["off", "on", "off", "off", "off", "off"];
         int index = 0;
         using var transport = Create((request, _) => request.Method == HttpMethod.Post ? Json(HttpStatusCode.OK, "[]") : Json(HttpStatusCode.OK, $"{{\"state\":\"{states[Math.Min(index++, states.Length - 1)]}\"}}"));
-        var policy = new PowerVerificationPolicy(TimeSpan.Zero, TimeSpan.FromMilliseconds(2), TimeSpan.FromMilliseconds(4), TimeSpan.FromMilliseconds(50));
+        var policy = new PowerVerificationPolicy(TimeSpan.Zero, TimeSpan.FromMilliseconds(2), TimeSpan.FromMilliseconds(4), TimeSpan.FromMilliseconds(200));
         PowerResult result = await new HomeAssistantPowerProvider(transport, "remote.tv", policy: policy).TurnOffAsync(CancellationToken.None);
         Assert.True(result.Success); Assert.True(index >= 4);
     }

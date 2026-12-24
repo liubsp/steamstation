@@ -1,9 +1,6 @@
 namespace SteamStation.Core.Audio;
 
-public sealed record AudioChoice(AudioDevice Device, bool? Connected)
-{
-    public string Label => Connected == false ? Device.Name + " (not connected)" : Device.Name;
-}
+public sealed record AudioChoice(AudioDevice Device, bool? Connected);
 
 public static class AudioDeviceLists
 {

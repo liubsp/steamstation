@@ -1,0 +1,2 @@
+# One line ending everywhere; sh rejects CRLF.
+* text=auto eol=lf

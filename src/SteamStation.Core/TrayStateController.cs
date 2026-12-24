@@ -28,6 +28,8 @@ public sealed class TrayStateController
         _failure is not null || !_health.Healthy ? ApplicationVisualState.Error :
         _base;
 
+    /// <summary>The mode last switched to or observed, whatever is happening now.</summary>
+    public ApplicationVisualState Settled => _base;
     public bool IsTransitioning => _transitioning;
     public HealthStatus Health => _health;
     public string? HealthReason => _health.Healthy ? null : _health.Reason;

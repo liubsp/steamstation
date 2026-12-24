@@ -1,0 +1,72 @@
+{
+  "mode": "desktop",
+  "switchingTo": null,
+  "message": "Desktop restored and TV is off.",
+  "problem": null,
+  "health": null,
+  "automatic": true,
+  "notifications": true,
+  "startMinimized": true,
+  "setup": [
+    { "step": "screen", "done": true },
+    { "step": "connection", "done": true },
+    { "step": "remote", "done": true },
+    { "step": "power", "done": true },
+    { "step": "input", "done": true }
+  ],
+  "status": [
+    { "name": "Home Assistant", "severity": "ok", "text": "Connected" },
+    { "name": "TV remote", "severity": "ok", "text": "Off" },
+    { "name": "Play screen", "severity": "ok", "text": "Selected, connected" },
+    { "name": "Play mode", "severity": "ok", "text": "Ready, 3 h ago" },
+    { "name": "Back to desktop", "severity": "ok", "text": "Restored, 42 min ago" }
+  ],
+  "screen": {
+    "choices": [
+      { "id": "display-desk", "name": "Studio 27Q" },
+      { "id": "display-side", "name": "Studio 24" },
+      { "id": "display-tv", "name": "Living Room TV" }
+    ],
+    "selected": "display-tv",
+    "connected": true,
+    "active": false,
+    "source": "saved",
+    "resolutions": [
+      { "width": 3840, "height": 2160, "rates": [144, 120, 60, 50] },
+      { "width": 2560, "height": 1440, "rates": [120, 60] },
+      { "width": 1920, "height": 1080, "rates": [120, 60, 50] }
+    ],
+    "hdrSupported": true,
+    "current": null,
+    "pins": { "width": 3840, "height": 2160, "rate": 120, "hdr": true }
+  },
+  "sound": {
+    "priority": [
+      { "id": "sound-receiver", "name": "AV Receiver (HDMI)", "connected": false },
+      { "id": "sound-tv", "name": "Living Room TV (HDMI)", "connected": false },
+      { "id": "sound-headset", "name": "Wireless Headset", "connected": true }
+    ],
+    "choices": [
+      { "id": "sound-desk", "name": "Desk Speakers", "connected": true },
+      { "id": "sound-usb", "name": "USB Audio Interface", "connected": true },
+      { "id": "sound-old", "name": "Bedroom Soundbar", "connected": false }
+    ],
+    "error": null
+  },
+  "tv": {
+    "url": "http://homeassistant.local:8123",
+    "allowUntrusted": false,
+    "tokenStored": true,
+    "remotes": [
+      { "id": "remote.living_room_tv", "name": "Living Room TV" },
+      { "id": "remote.bedroom_tv", "name": "Bedroom TV" }
+    ],
+    "remote": "remote.living_room_tv",
+    "hdmi": 2,
+    "connection": { "state": "ok", "text": "Connected. 2 TV remotes found." },
+    "power": { "state": "idle", "text": "" },
+    "input": { "state": "idle", "text": "" }
+  },
+  "import": null,
+  "notice": null
+}
