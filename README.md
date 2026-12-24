@@ -22,10 +22,11 @@ The screenshots show a made-up setup.
 
 ## Quick start
 
-[Build the installer](docs/development.md) and run `SteamStation-Setup.exe`.
-It installs for your account only and needs no administrator rights. It isn't
-signed, so Windows SmartScreen may warn about an unknown publisher; choose
-**More info**, then **Run anyway**.
+Download `SteamStation-<version>-windows-x64-setup.exe` from the
+[latest release](https://github.com/liubsp/steamstation/releases/latest) and run
+it. It installs for your account only, needs no administrator rights and
+updates an earlier version. It isn't signed, so Windows SmartScreen may warn
+about an unknown publisher; choose **More info**, then **Run anyway**.
 
 SteamStation opens its Settings, which list what is left to set up. After
 that it stays in the tray. Click its icon to change the mode, to turn

@@ -51,8 +51,15 @@ cd app && cargo run --example screenshots -- ../docs/images
 sh scripts/build-installer.sh
 ```
 
-It writes `artifacts/installer/SteamStation-Setup.exe`. The version comes from
-`app/Cargo.toml` and must match the one in `SteamStation.Engine.csproj`.
+It writes `artifacts/installer/SteamStation-<version>-windows-x64-setup.exe`.
+The version comes from `app/Cargo.toml` and must match the one in
+`SteamStation.Engine.csproj`. CI tries the installer with
+`scripts/try-installer.sh`, which needs a machine without SteamStation.
 
 Run with `/VERYSILENT /SUPPRESSMSGBOXES`, the installer reports a failure only by
 its exit code. A silent update starts the app again.
+
+## Release
+
+Set the version in both files, then push an annotated tag `v<version>` with the
+release notes as its text. CI builds the installer and publishes it on GitHub.
