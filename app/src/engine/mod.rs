@@ -15,6 +15,7 @@ pub mod settings;
 pub mod settings_store;
 pub mod sound;
 pub mod sound_devices;
+pub mod steam;
 pub mod storage;
 pub mod token;
 pub mod tv;
