@@ -12,3 +12,6 @@ shape; they are not files to load into PowerShell.
 Transition fixtures encode behavioral oracles. In particular, unavailable is
 not settled-off, and TCL HDMI 3 uses five right presses because the formula is
 `3 + (3 - 1)`.
+
+`2.0.0-settings.json` and `2.0.0-transitions.json` were written by the engine
+code of version 2.0.0, with invented values. The app must keep reading them.

@@ -1,0 +1,97 @@
+{
+  "schemaVersion": 7,
+  "general": {
+    "monitorSteamAutomatically": false,
+    "startMinimizedToTray": true,
+    "showNotifications": false
+  },
+  "displays": {
+    "desktopDisplayId": null,
+    "targetDisplayId": "\\\\?\\display#invented-tv",
+    "importedDesktopTopologyHint": null,
+    "importedTargetTopologyHint": null,
+    "calibrationRequired": false,
+    "pinnedWidth": 3840,
+    "pinnedHeight": 2160,
+    "pinnedRefreshRate": 120,
+    "pinnedHdr": true,
+    "knownModes": [
+      {
+        "width": 3840,
+        "height": 2160,
+        "refreshRate": 120,
+        "hdr": true
+      },
+      {
+        "width": 1920,
+        "height": 1080,
+        "refreshRate": 60,
+        "hdr": true
+      }
+    ],
+    "knownHdrSupported": true
+  },
+  "control": {
+    "providerId": "home-assistant",
+    "baseUrl": "",
+    "allowUntrustedCertificate": false,
+    "connectionVerified": false,
+    "powerVerified": false,
+    "powerEntityId": "remote.invented_tv",
+    "stateEntityId": "remote.invented_tv"
+  },
+  "input": {
+    "providerId": "tcl-google-tv",
+    "sourceEntityId": null,
+    "sourceName": null,
+    "remoteEntityId": "remote.invented_tv",
+    "remoteEntityName": null,
+    "selectionVerified": false,
+    "remoteCommand": null,
+    "scriptService": null,
+    "tclHdmiNumber": 3,
+    "tclMenuStartDelayMilliseconds": 2000,
+    "tclMenuOpenDelayMilliseconds": 2000,
+    "tclMenuKeyDelaySeconds": 0.18
+  },
+  "audio": {
+    "priority": [
+      {
+        "id": "{0.0.0.00000000}.{invented-tv}",
+        "name": "Living room TV (Invented Audio)"
+      },
+      {
+        "id": "{0.0.0.00000000}.{invented-desk}",
+        "name": "Kopfh\u00F6rer \u0026 Desk"
+      }
+    ],
+    "known": [
+      {
+        "id": "{0.0.0.00000000}.{invented-tv}",
+        "name": "Living room TV (Invented Audio)"
+      },
+      {
+        "id": "{0.0.0.00000000}.{invented-desk}",
+        "name": "Kopfh\u00F6rer \u0026 Desk"
+      }
+    ],
+    "pendingRestoreDeviceId": null
+  },
+  "timings": {
+    "powerCommandDelaySeconds": 3,
+    "readyTimeoutSeconds": 30,
+    "readyConfirmations": 2,
+    "hdmiNegotiationSeconds": 6,
+    "targetSettleSeconds": 2,
+    "inputSettleSeconds": 2,
+    "desktopRestoreSeconds": 4,
+    "powerOffInitialDelaySeconds": 8,
+    "powerOffTimeoutSeconds": 30,
+    "powerOffRetrySeconds": 5,
+    "powerOffStableSeconds": 8,
+    "steamStartupTimeoutSeconds": 45,
+    "steamMonitorPollMilliseconds": 1000,
+    "steamExitConfirmations": 3
+  },
+  "unknownImportedProperties": {}
+}

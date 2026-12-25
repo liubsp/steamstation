@@ -1,0 +1,29 @@
+{
+  "inFlight": {
+    "operationId": "f4f6ece9-3e9b-4f57-b6f1-1729795233b2",
+    "intent": "Target",
+    "stage": "Starting",
+    "updatedAt": "2026-12-25T00:14:00.3513079+00:00",
+    "completed": false,
+    "redactedDetail": "",
+    "failureSummary": null
+  },
+  "target": {
+    "operationId": "67d333b2-1cf2-4235-956d-382b987a7c49",
+    "intent": "Target",
+    "stage": "Failed",
+    "updatedAt": "2026-12-25T00:14:00.3233687+00:00",
+    "completed": true,
+    "redactedDetail": "Power-on remained in Home Assistant state \u0027off\u0027 until the configured timeout.",
+    "failureSummary": "Play mode failed: the TV did not become ready (Home Assistant reports the TV as off)."
+  },
+  "desktop": {
+    "operationId": "116db892-8595-4f7b-8a29-05a7397bc3a4",
+    "intent": "Desktop",
+    "stage": "Completed",
+    "updatedAt": "2026-12-25T00:14:00.346583+00:00",
+    "completed": true,
+    "redactedDetail": "Desktop restored and TV is off.",
+    "failureSummary": null
+  }
+}

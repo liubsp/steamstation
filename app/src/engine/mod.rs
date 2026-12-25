@@ -1,4 +1,15 @@
-//! Runs the engine as a child process and carries the lines between.
+//! Runs the engine as a child process and carries the lines between. The
+//! modules are the parts of its successor in this program, not used yet.
+
+pub mod diagnostics;
+pub mod journal;
+pub mod log;
+pub mod redact;
+pub mod settings;
+pub mod settings_store;
+pub mod sound_devices;
+pub mod storage;
+pub mod token;
 
 use crate::protocol::{Command, State};
 use std::{
