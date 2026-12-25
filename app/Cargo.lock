@@ -2805,6 +2805,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "windows",
+ "windows-core",
  "winreg",
  "zip",
 ]

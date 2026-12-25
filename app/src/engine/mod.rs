@@ -13,6 +13,7 @@ pub mod log;
 pub mod redact;
 pub mod settings;
 pub mod settings_store;
+pub mod sound;
 pub mod sound_devices;
 pub mod storage;
 pub mod token;

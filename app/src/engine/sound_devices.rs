@@ -24,6 +24,17 @@ fn contains(list: &[AudioDevice], id: &str) -> bool {
     list.iter().any(|device| same_id(&device.id, id))
 }
 
+/// The first device of `priority` that is connected.
+#[must_use]
+pub fn choose<'a>(
+    priority: &'a [AudioDevice],
+    connected: &[AudioDevice],
+) -> Option<&'a AudioDevice> {
+    priority
+        .iter()
+        .find(|device| contains(connected, &device.id))
+}
+
 fn shown(device: &AudioDevice, connected: Option<bool>) -> SoundDevice {
     SoundDevice {
         id: device.id.clone(),
@@ -126,6 +137,15 @@ mod tests {
             named(&annotate(&list(&["a", "b"]), Some(&list(&["A"])))),
             [("a", Some(true)), ("b", Some(false))]
         );
+    }
+
+    #[test]
+    fn the_first_connected_device_of_the_priority_list_is_chosen() {
+        let priority = list(&["a", "b", "c"]);
+        let chosen = |connected: &[&str]| choose(&priority, &list(connected)).map(|it| &*it.id);
+        assert_eq!(chosen(&["C", "x", "B"]), Some("b"));
+        assert_eq!(chosen(&["x"]), None);
+        assert_eq!(choose(&[], &priority), None);
     }
 
     #[test]
