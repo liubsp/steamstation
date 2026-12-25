@@ -14,7 +14,7 @@ use super::{
     tv::{PowerError, Tv},
 };
 use crate::protocol::Mode;
-use std::{fmt, future::pending, rc::Rc, time::Duration};
+use std::{cell::Cell, fmt, future::pending, rc::Rc, time::Duration};
 use tokio::{
     sync::mpsc::UnboundedReceiver,
     task::JoinHandle,
@@ -473,6 +473,7 @@ impl<P: Pc> Station<P> {
         // The change that was given up has to end first, and the time for that
         // is not this one's.
         self.pc.displays().idle().await;
+        let busy_with = Cell::new("the screens");
         let steps = caught(async {
             if let Some(play_screen) = play_screen {
                 let desktop = self.pc.displays().switch(Mode::Desktop, &play_screen).await;
@@ -480,12 +481,14 @@ impl<P: Pc> Station<P> {
                     self.log.error("DesktopRecoveryFailed", &error.in_full());
                     true
                 });
+                busy_with.set("the sound");
                 self.restore_sound().await;
                 // Without another screen the TV is all there is to see.
                 if failed && !self.has_another_screen(&play_screen).await {
                     return;
                 }
             }
+            busy_with.set("the TV, which still turns off by itself");
             if let Some(tv) = tv
                 && let Err(error) = self.turn_off(&tv).await
             {
@@ -495,7 +498,7 @@ impl<P: Pc> Station<P> {
         let problem = match timeout(BRING_BACK, steps).await {
             Ok(Ok(())) => return,
             Ok(Err(panic)) => panic,
-            Err(_) => "It took too long.".to_owned(),
+            Err(_) => format!("It took too long with {}.", busy_with.get()),
         };
         self.log.error("RecoveryFailed", &problem);
     }

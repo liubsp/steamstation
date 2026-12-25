@@ -507,12 +507,38 @@ fn a_recovery_that_takes_too_long_is_given_up() {
         let state = rig.after(Duration::ZERO).await;
         assert!(state.problem.is_some());
         assert_eq!((state.mode, state.switching_to), (Mode::Play, None));
-        assert!(rig.log().contains("It took too long."));
+        assert!(rig.log().contains("It took too long with the screens."));
         // The user can try again, once Windows is done with the first.
         drop(end);
         rig.send(Command::EnterDesktop);
         assert_eq!(rig.switched().await.problem, None);
         let mut things = rig.room.things();
         assert_eq!((things.tv(), &*things.on), ("off", &[DESK_SCREEN][..]));
+    });
+}
+
+#[test]
+fn a_tv_turned_on_again_after_a_slow_recovery_is_turned_off() {
+    test(async {
+        let mut rig = Rig::started().await;
+        let (end, hangs) = mpsc::channel();
+        rig.room.twist("pointer", Twist::Fail);
+        rig.room.twist("show the desk", Twist::Hang(hangs));
+        rig.send(Command::EnterPlay);
+        rig.done("show the desk").await;
+        // Leaves the TV less of the recovery's time than it needs.
+        for _ in 0..6 {
+            tokio::time::advance(Duration::from_secs(1)).await;
+        }
+        drop(end);
+        rig.until(|state| state.switching_to.is_none()).await;
+        assert!(rig.log().contains("It took too long with the TV"));
+        rig.after(Duration::from_secs(60)).await;
+        assert_eq!(rig.room.things().tv(), "off");
+
+        rig.room.things().turn_tv_on_by_remote();
+        rig.send(Command::EnterDesktop);
+        rig.switched().await;
+        assert_eq!(rig.room.things().tv(), "off");
     });
 }

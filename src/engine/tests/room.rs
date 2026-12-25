@@ -94,6 +94,11 @@ impl Things {
         }
         self.tv
     }
+
+    /// Someone uses the TV's own remote.
+    pub fn turn_tv_on_by_remote(&mut self) {
+        self.tv = "on";
+    }
 }
 
 pub fn device(id: &str) -> AudioDevice {

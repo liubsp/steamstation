@@ -17,6 +17,8 @@ impl<P: Pc> Station<P> {
     /// Turns the TV off, or waits for the end of that if it has begun.
     pub async fn turn_off(&self, tv: &Rc<Tv>) -> Result<(), PowerError> {
         let mut going_off = self.going_off.lock().await;
+        // Nobody waited for the end of that one, and the TV may be on again.
+        going_off.take_if(|end| end.is_finished());
         let tv = Rc::clone(tv);
         let end = going_off
             .get_or_insert_with(|| spawn_local(async move { tv.turn_off().await }))
