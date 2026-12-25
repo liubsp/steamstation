@@ -2,7 +2,7 @@
 
 ## Scope
 
-SteamStation switches a Windows 11 gaming PC between its desktop screens and a TV running Steam Big Picture. `app/` is the tray app and Settings in Rust; `src/` is the engine in C#, which does the switching. The two talk only through the protocol in `src/SteamStation.Engine/Protocol.cs` and `app/src/protocol.rs`; change both sides and the fixtures in `tests/fixtures/engine/` together.
+SteamStation switches a Windows 11 gaming PC between its desktop screens and a TV running Steam Big Picture. It is one Rust program: the tray app and Settings, and the engine in `src/engine/`, which does the switching. The two talk only through the commands and the state in `src/protocol.rs`.
 
 Windows only: no code or structure for other platforms.
 

@@ -27,7 +27,8 @@ display and turns the TV off. With *Automatic switching* on, the mode follows
 Big Picture. With it off, a Play mode you started from the tray still ends when
 Big Picture closes.
 
-Choosing the other mode during a switch turns it back. When Play mode can't be
+Choosing the other mode during a switch turns it back. If the TV is still
+turning off then, Play mode waits for that. When Play mode can't be
 reached, SteamStation returns to the desktop and says why. Exiting while it
 enters Play mode brings the desktop back too; once in Play mode, it stays.
 
@@ -49,6 +50,12 @@ the TV.
 | `--tray` | Start without opening Settings |
 | `--exit` | Exit, and wait until it has |
 
+## Export and import
+
+General, *Export* saves the settings to a file, without the access token.
+*Import* reads such a file, shows what it does, and replaces the settings only
+once you confirm. Then choose the play screen and run the TV tests again.
+
 ## When something goes wrong
 
 - **No usable picture**: press Win+P and choose a layout. If SteamStation still
@@ -56,6 +63,8 @@ the TV.
 - **The sound stayed on the TV**: choose Desktop again, or pick the device in
   Windows. Windows has no documented way for a program to change the device, so
   an update of Windows may stop SteamStation from doing it.
+- **"SteamStation can't switch now"**: exit SteamStation and start it again. If
+  the screens are wrong then, choose Desktop.
 - **Something else**: General, *Diagnostics* saves the logs and settings
   without tokens.
 

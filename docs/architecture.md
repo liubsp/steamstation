@@ -1,31 +1,31 @@
 # Architecture
 
-SteamStation is two programs. The tray app shows the state and passes on what
-the user asks for. The engine is its child process without a window; it owns
-the settings and does the switching.
+SteamStation is one Rust program with two parts. The tray app shows the state
+and passes on what the user asks for. The engine owns the settings and does
+the switching, on a thread of its own.
 
 ```text
-SteamStation.exe  ── commands ──▶  SteamStation.Engine.exe ──▶ Windows displays and sound
-  tray, popup,                       settings, Steam watcher, ──▶ Home Assistant ──▶ TV
-  Settings        ◀── state ─────    transitions
+tray app                          engine
+  tray icon,    ── commands ──▶     settings,         ──▶ Windows displays and sound
+  popup,                            Steam watcher,    ──▶ Home Assistant ──▶ TV
+  Settings      ◀─── state ────     switches
 ```
 
-They talk in JSON lines over the engine's standard input and output. After
-each change the engine sends its whole state, so the app keeps nothing that
-could disagree with it. The end of its input tells the engine to finish. When
-the engine ends on its own, the app says so and starts it again.
+`src/protocol.rs` holds the commands and the state. After each change the
+engine sends its whole state, so the app keeps nothing that could disagree
+with it.
 
-The protocol is `src/SteamStation.Engine/Protocol.cs` and
-`app/src/protocol.rs`. The examples in `tests/fixtures/engine/` hold both to
-the same shape.
+To stop the engine, the app closes the channel of the commands. Entering Play
+mode is then given up and the desktop brought back; a return to the desktop is
+finished. The app waits up to 25 seconds for that. If the engine fails, it
+brings the desktop back too, and the app asks the user to start it again.
 
-## The tray app (`app/`)
+## The tray app
 
-Rust, with [CPUI](https://crates.io/crates/cpui) for the windows.
+[CPUI](https://crates.io/crates/cpui) draws the windows.
 
 - `station`: the engine's state as the tray shows it: icon, tooltip, and which
   problems are worth a notification.
-- `engine`: runs the engine and carries the lines.
 - `ui`: the event loop, the popup and the pages of Settings. The views take a
   state and return actions, so tests and screenshots draw them without a
   window.
@@ -35,19 +35,31 @@ Rust, with [CPUI](https://crates.io/crates/cpui) for the windows.
 One app runs per sign-in session. A second launch posts its request to the
 first one's hidden window and ends.
 
-## The engine (`src/`)
+## The engine (`src/engine/`)
 
-- `SteamStation.Engine`: the protocol, the commands on settings, and when to
-  switch.
-- `SteamStation.Core`: settings, their validation, and the coordinator that runs
-  a switch step by step, one at a time; a newer request cancels an older one.
-- `SteamStation.Windows`: displays, sound, DPAPI token storage, settings file,
-  logs, diagnostics, import.
-- `SteamStation.Triggers.Steam`: finds the Big Picture window from window events,
-  with a slow check behind them. A change counts once it has held two seconds.
-- `SteamStation.HomeAssistant`, `SteamStation.GoogleTv`, `SteamStation.Tcl`: the
-  REST client, the shared Google TV contracts, and the key sequence that selects
-  an HDMI input on a TCL TV.
+- `station` runs the tasks and holds what they share, `commands` carries out
+  what the app asks for, and `view` and `status` make the state out of it.
+- `switching` runs one switch at a time, step by step. A newer request replaces
+  the running one, and what that left half way is brought back first.
+  `tv_power` and `play_sound` are steps with more to them, and `tv_tests` are
+  the tests in Settings.
+- `steam_watch` decides what Big Picture's opening and closing mean; `steam`
+  finds its window from window events, with a slow check behind them. A change
+  counts once it has held two seconds.
+- `displays` and `sound` change what Windows shows and plays.
+  `displays/layout` holds the decisions, apart from the calls, so that tests
+  reach them.
+- `home_assistant` is the REST client, `tv` turns the TV on and off and selects
+  the input of a TCL TV, and `health` checks both every minute.
+- `settings`, `settings_store`, `token`, `journal`, `log` and `diagnostics` keep
+  the data.
+
+The tasks share one thread, so no two change the state at once. Calls into
+Windows that block run on other threads, and a change of the displays that was
+given up ends before the next begins (`blocking`).
+
+The tests in `src/engine/tests/` send commands and check states, against a
+made-up PC and a fake Home Assistant.
 
 ## Entering and leaving Play mode
 
@@ -57,11 +69,17 @@ first one's hidden window and ends.
    input), then opens the input list with F3.
 3. Windows shows the play screen alone, with the resolution, refresh rate and
    HDR that Settings fix.
-4. Big Picture is found again, maximized and brought to the front.
-5. The sound goes to the first connected device of the list.
+4. The sound goes to the first connected device of the list, and the pointer
+   to the corner.
+5. Big Picture is found again, maximized and brought to the front.
 
 Leaving shows every connected display but the play screen, restores the sound,
-and then turns the TV off. A failed entry leaves the same way.
+and then turns the TV off. A failed entry leaves the same way, but keeps the TV
+on if no other display could be turned on.
+
+A TV that was told to turn off may still say that it is on, and ignore being
+turned on. So turning it off always runs to its end, and entering Play mode
+waits for that.
 
 The play screen is known by the path of its monitor device, which is kept while
 it is disconnected. All other displays are the desktop, so they need no setting.
@@ -71,3 +89,6 @@ it is disconnected. All other displays are the desktop, so they need no setting.
 `%LOCALAPPDATA%\SteamStation` holds the settings as JSON, replaced atomically,
 the logs, the journal of switches, and the Home Assistant token, encrypted with
 DPAPI for the user.
+
+Version 2.0.0 can still read the settings: their schema is the same, and
+properties that this version doesn't know are kept.

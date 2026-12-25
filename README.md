@@ -38,7 +38,6 @@ automatic switching on or off, and to see how the TV and Home Assistant are.
 - [Architecture](docs/architecture.md)
 - [Supported integrations](docs/providers.md)
 - [Development](docs/development.md): building, testing, releasing
-- [Importing settings](docs/importing.md)
 
 SteamStation is not affiliated with or endorsed by Valve, Microsoft, Google,
 TCL or Home Assistant.

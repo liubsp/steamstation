@@ -1,10 +1,10 @@
 [package]
 name = "steamstation"
-version = "2.0.0"
+version = "2.1.0"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT"
-description = "Tray app and settings of SteamStation"
+description = "Switches a gaming PC between its desktop and a TV running Steam Big Picture"
 publish = false
 
 [lib]
