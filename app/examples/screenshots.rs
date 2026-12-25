@@ -6,7 +6,7 @@
 //! cargo run --example screenshots -- ../docs/images
 //! ```
 //!
-//! They show the made-up station in `tests/fixtures/engine/state.json`,
+//! They show the made-up station in `tests/fixtures/state.json`,
 //! drawn by the app's own views.
 
 use cpui::{App, Bitmap, ClipboardImage, Theme, Ui};
@@ -64,7 +64,7 @@ fn look() -> Look {
 }
 
 fn station() -> Station {
-    let state = include_str!("../../tests/fixtures/engine/state.json");
+    let state = include_str!("../../tests/fixtures/state.json");
     Station {
         state: Some(serde_json::from_str(state).expect("the fixture is a state")),
         down: None,

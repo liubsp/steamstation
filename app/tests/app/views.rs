@@ -33,11 +33,11 @@ impl App for Views {
     }
 }
 
-/// The station of the shared fixture, which is set up and on the desktop,
+/// The made-up station, which is set up and on the desktop,
 /// after `change`.
 fn station(change: impl FnOnce(&mut State)) -> Station {
     let mut state =
-        serde_json::from_str(include_str!("../../../tests/fixtures/engine/state.json")).unwrap();
+        serde_json::from_str(include_str!("../../../tests/fixtures/state.json")).unwrap();
     change(&mut state);
     Station {
         state: Some(state),

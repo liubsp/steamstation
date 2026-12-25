@@ -1,5 +1,4 @@
-//! The app from outside: its protocol with the engine and its views.
+//! The app from outside: its views and where their windows go.
 
 mod placement;
-mod protocol;
 mod views;

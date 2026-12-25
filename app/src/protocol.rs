@@ -1,13 +1,11 @@
-//! What the tray app and the engine say to each other, one JSON object per
-//! line: commands to the engine's standard input, its whole state from its
-//! standard output after each change. The other side is
-//! `src/SteamStation.Engine/Protocol.cs`; the files in `tests/fixtures/engine`
-//! hold both to the same shape.
+//! What the tray app and the engine say to each other: commands to the engine,
+//! and its whole state from it after each change. The state can be read from
+//! JSON for the made-up one in `tests/fixtures/state.json`, which tests and
+//! screenshots show.
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "do", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
     Refresh,
     SettingsOpened,
@@ -40,15 +38,15 @@ pub enum Command {
     CancelImport,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Mode {
     Desktop,
     Play,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct State {
     /// The mode last switched to, whatever is happening now.
     pub mode: Mode,
@@ -72,7 +70,7 @@ pub struct State {
     pub notice: Option<Notice>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Step {
     Screen,
@@ -82,14 +80,13 @@ pub enum Step {
     Input,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 pub struct SetupStep {
     pub step: Step,
     pub done: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Severity {
     Ok,
@@ -98,8 +95,7 @@ pub enum Severity {
     NotApplicable,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct StatusLine {
     pub name: String,
     pub severity: Severity,
@@ -107,8 +103,7 @@ pub struct StatusLine {
 }
 
 /// The picture settings Play mode insists on; `None` leaves one as it is.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 pub struct Pins {
     pub width: Option<u32>,
     pub height: Option<u32>,
@@ -116,8 +111,7 @@ pub struct Pins {
     pub hdr: Option<bool>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 pub struct Picture {
     pub width: u32,
     pub height: u32,
@@ -125,16 +119,14 @@ pub struct Picture {
     pub hdr: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Resolution {
     pub width: u32,
     pub height: u32,
     pub rates: Vec<u32>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Choice {
     pub id: String,
     pub name: String,
@@ -142,7 +134,7 @@ pub struct Choice {
 
 /// Where the resolutions come from: read from the screen now, saved from the
 /// last time it could be read, or nowhere.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Source {
     None,
@@ -150,8 +142,8 @@ pub enum Source {
     Saved,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Screen {
     pub choices: Vec<Choice>,
     pub selected: Option<String>,
@@ -164,8 +156,7 @@ pub struct Screen {
     pub pins: Pins,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct SoundDevice {
     pub id: String,
     pub name: String,
@@ -173,15 +164,14 @@ pub struct SoundDevice {
     pub connected: Option<bool>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Sound {
     pub priority: Vec<SoundDevice>,
     pub choices: Vec<SoundDevice>,
     pub error: Option<String>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum CheckState {
     Idle,
@@ -190,15 +180,14 @@ pub enum CheckState {
     Failed,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Check {
     pub state: CheckState,
     pub text: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Tv {
     pub url: String,
     pub allow_untrusted: bool,
@@ -212,8 +201,7 @@ pub struct Tv {
 }
 
 /// The outcome of the last command that has one; a new `id` means it is new.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Notice {
     pub id: u32,
     pub ok: bool,

@@ -1,9 +1,0 @@
-{
-  "entity_id": "media_player.synthetic_tv",
-  "state": "on",
-  "attributes": {
-    "friendly_name": "Synthetic TV",
-    "source": "HDMI 2",
-    "source_list": ["HDMI 1", "HDMI 2", "Streaming"]
-  }
-}

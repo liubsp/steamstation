@@ -1,10 +1,4 @@
-**/bin/
-**/obj/
-.vs/
-TestResults/
-artifacts/
-*.user
-*.suo
+/artifacts/
 *.pfx
 *.cer
 settings.json
