@@ -1,5 +1,5 @@
-//! The tray app and Settings of SteamStation. The switching itself happens in
-//! the engine, a child process described by [`protocol`].
+//! SteamStation: the tray app and Settings, and the [`engine`] behind them,
+//! which does the switching.
 
 pub mod activation;
 pub mod engine;

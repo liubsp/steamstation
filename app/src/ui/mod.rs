@@ -26,7 +26,7 @@ use crate::{
         icon::{self, NotifyIcon},
         popup::{NativePopup, cursor, double_click_time},
         shell, startup,
-        window::{EventQueue, HiddenWindow, ICON_CALLBACK, ICON_ID, NativeEvent, allow_foreground},
+        window::{EventQueue, HiddenWindow, ICON_CALLBACK, ICON_ID, NativeEvent},
     },
 };
 use cpui::{
@@ -136,17 +136,6 @@ impl Native {
     fn notify(&self, trouble: &Trouble) {
         self.icon.notify(trouble.title, &trouble.text);
     }
-
-    fn send(&self, command: &Command) {
-        // The engine brings Big Picture to the front, which only a program
-        // the user has just used may do.
-        if *command == Command::EnterPlay
-            && let Some(process) = self.engine.process_id()
-        {
-            allow_foreground(process);
-        }
-        self.engine.send(command);
-    }
 }
 
 struct TrayApp {
@@ -173,9 +162,9 @@ struct TrayApp {
 }
 
 impl TrayApp {
-    fn send(&self, command: &Command) {
+    fn send(&self, command: Command) {
         if let Some(native) = &self.native {
-            native.send(command);
+            native.engine.send(command);
         }
     }
 
@@ -207,7 +196,7 @@ impl TrayApp {
         self.settings_focused = false;
         self.startup = startup::is_on();
         app.open_window(settings_window(), settings_options(&self.look));
-        self.send(&Command::SettingsOpened);
+        self.send(Command::SettingsOpened);
     }
 
     /// Sends what is still typed and forgets the closed window.
@@ -217,7 +206,7 @@ impl TrayApp {
             .take()
             .and_then(|settings| settings.close(&self.station))
         {
-            self.send(&command);
+            self.send(command);
         }
     }
 
@@ -238,7 +227,7 @@ impl TrayApp {
             PopupToggleAction::RemainShown => native.window.claim_foreground(),
             PopupToggleAction::Show => {
                 native.window.claim_foreground();
-                native.send(&Command::Refresh);
+                native.engine.send(Command::Refresh);
                 if app.windows().contains(&popup_window()) {
                     app.show_window(popup_window());
                 } else {
@@ -257,9 +246,9 @@ impl TrayApp {
             Activation::Exit => self.exit(app),
             Activation::Tray => {}
             _ if self.station.state.is_none() => self.waiting.push(activation),
-            Activation::EnterPlay => self.send(&Command::EnterPlay),
-            Activation::EnterDesktop => self.send(&Command::EnterDesktop),
-            Activation::ToggleAutomatic => self.send(&Command::ToggleAutomatic),
+            Activation::EnterPlay => self.send(Command::EnterPlay),
+            Activation::EnterDesktop => self.send(Command::EnterDesktop),
+            Activation::ToggleAutomatic => self.send(Command::ToggleAutomatic),
             Activation::SignIn => {
                 if self
                     .station
@@ -298,7 +287,7 @@ impl TrayApp {
                 }
                 let shown = |window| app.is_window_visible(window);
                 if shown(popup_window()) || shown(settings_window()) {
-                    self.send(&Command::Refresh);
+                    self.send(Command::Refresh);
                 }
             }
         }
@@ -310,16 +299,8 @@ impl TrayApp {
             (!notice.ok).then(|| (notice.id, notice.text.clone()))
         };
         let before = failed(&self.station);
-        let started = self.station.state.is_none() || self.station.down.is_some();
         let trouble = match event {
-            EngineEvent::State(state) => {
-                let trouble = self.station.update(*state);
-                // What Settings asked for as it opened was lost.
-                if started && self.settings.is_some() {
-                    self.send(&Command::SettingsOpened);
-                }
-                trouble
-            }
+            EngineEvent::State(state) => self.station.update(*state),
             EngineEvent::Down(reason) => self.station.engine_down(reason),
         };
         let Some(native) = &mut self.native else {
@@ -350,7 +331,7 @@ impl TrayApp {
 
     fn act(&mut self, app: &mut AppControl<'_>, action: Action) {
         match action {
-            Action::Send(command) => self.send(&command),
+            Action::Send(command) => self.send(command),
             Action::OpenSettings(page) => {
                 let anchor = self.settings_anchor.take();
                 self.open_settings(app, page, anchor);
@@ -407,7 +388,7 @@ impl TrayApp {
         let focused = ui.window_focused();
         if focused && !std::mem::replace(&mut self.settings_focused, focused) {
             self.startup = startup::is_on();
-            self.send(&Command::Refresh);
+            self.send(Command::Refresh);
         }
         self.settings_focused = focused;
     }

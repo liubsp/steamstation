@@ -248,7 +248,7 @@ mod tests {
     }
 
     #[test]
-    fn a_file_2_0_0_takes_is_never_moved_aside() {
+    fn an_address_only_2_0_0_can_read_stays() {
         let addresses = [
             "http://192.168.1.300",
             "http://1.2.3.4.5:8123",
@@ -270,25 +270,6 @@ mod tests {
             contents["general"]["showNotifications"] = json!(true);
             assert_eq!(saved.json(), contents);
         }
-
-        let mut loose = released();
-        loose["displays"]["pinnedWidth"] = json!("3840");
-        loose["displays"]["knownModes"] = json!(null);
-        loose["control"]["baseUrl"] = json!(null);
-        loose["input"]["tclMenuKeyDelaySeconds"] = json!("0.25");
-        loose["audio"] =
-            json!({ "priority": null, "known": [{ "id": "a" }, { "id": "b", "name": null }] });
-        loose["timings"]["steamExitConfirmations"] = json!("4");
-        let saved = Saved::new(&loose.to_string());
-        let settings = saved.store.load().expect("readable");
-        assert_eq!(saved.store.take_recovery_message(), None);
-        assert_eq!(settings.displays.pinned_width, Some(3840));
-        assert_eq!(settings.input.tcl_menu_key_delay_seconds, 0.25);
-        assert_eq!(settings.audio.known, [device("a", ""), device("b", "")]);
-        loose["audio"] = json!(null);
-        let saved = Saved::new(&loose.to_string());
-        saved.store.load().expect("readable");
-        assert_eq!(saved.store.take_recovery_message(), None);
     }
 
     #[test]
@@ -338,25 +319,6 @@ mod tests {
             export["control"]["baseUrl"] = json!(address);
             let export = Saved::new(&export.to_string());
             read_export(&export.file).expect_err(address);
-        }
-    }
-
-    #[test]
-    fn what_only_2_0_0_reads_is_imported_only_if_it_can() {
-        for (section, name, value) in [
-            ("timings", "steamMonitorPollMilliseconds", json!(5)),
-            ("timings", "steamExitConfirmations", json!(21)),
-            ("timings", "steamStartupTimeoutSeconds", json!(0)),
-            ("timings", "hdmiNegotiationSeconds", json!(601)),
-            ("timings", "targetSettleSeconds", json!(null)),
-            ("input", "sourceName", json!(2)),
-            ("control", "providerId", json!(false)),
-            ("displays", "desktopDisplayId", json!([])),
-        ] {
-            let mut contents = released();
-            contents[section][name] = value;
-            let saved = Saved::new(&contents.to_string());
-            read_export(&saved.file).expect_err(name);
         }
     }
 
@@ -487,7 +449,5 @@ mod tests {
             assert_eq!(error.to_string(), message);
             assert_eq!(saved.names(), ["settings.json"]);
         }
-        let marked = Saved::new(&format!("\u{feff}{RELEASED}"));
-        read_export(&marked.file).expect("saved by an editor");
     }
 }

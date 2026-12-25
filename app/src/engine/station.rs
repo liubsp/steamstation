@@ -38,7 +38,7 @@ use tokio::{
         mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
         watch,
     },
-    task::{AbortHandle, JoinHandle, LocalSet, spawn_local},
+    task::{AbortHandle, JoinError, JoinHandle, LocalSet, spawn_local},
     time::{Instant, MissedTickBehavior, interval, timeout},
 };
 
@@ -140,7 +140,8 @@ pub(super) enum Session {
 
 /// Runs the engine on this thread until `commands` has no sender any more.
 /// Entering Play mode is then given up, which brings the desktop back; a return
-/// to the desktop is finished.
+/// to the desktop is finished. An error says why it ended before that, with the
+/// desktop brought back in the same way.
 pub fn run_here<P: Pc>(
     pc: P,
     data: DataFolder,
@@ -149,10 +150,10 @@ pub fn run_here<P: Pc>(
     report: impl Fn(State) + 'static,
 ) -> io::Result<()> {
     let runtime = Builder::new_current_thread().enable_all().build()?;
-    runtime.block_on(run(pc, data, log, commands, report));
+    let ended = runtime.block_on(run(pc, data, log, commands, report));
     // Dropping it would wait without a limit for a call that hangs.
     runtime.shutdown_timeout(LAST_CALLS);
-    Ok(())
+    ended.map_err(io::Error::other)
 }
 
 pub(super) async fn run<P: Pc>(
@@ -161,7 +162,7 @@ pub(super) async fn run<P: Pc>(
     log: Arc<Log>,
     mut commands: UnboundedReceiver<Command>,
     report: impl Fn(State) + 'static,
-) {
+) -> Result<(), JoinError> {
     let (sender, requests) = unbounded_channel();
     let station = Rc::new(Station {
         pc,
@@ -188,23 +189,36 @@ pub(super) async fn run<P: Pc>(
     let work = async {
         station.log.info("EngineStarted", "");
         station.prepare().await;
-        spawn_local(Rc::clone(&station).publish(report));
-        let switching = spawn_local(Rc::clone(&station).switch_on_request(requests));
+        let mut publishing = spawn_local(Rc::clone(&station).publish(report));
+        let mut switching = spawn_local(Rc::clone(&station).switch_on_request(requests));
         spawn_local(Rc::clone(&station).follow_steam());
         spawn_local(Rc::clone(&station).watch_health());
-        while let Some(command) = commands.recv().await {
-            station.carry_out(command);
-        }
+        let ended = loop {
+            tokio::select! {
+                // Without either of them the engine would only seem to work.
+                failed = &mut publishing => break failed,
+                failed = &mut switching => break failed,
+                command = commands.recv() => match command {
+                    Some(command) => station.carry_out(command),
+                    None => break Ok(()),
+                },
+            }
+        };
         station.give_up_test();
         station.requests.take();
-        if let Err(error) = switching.await {
+        if !switching.is_finished()
+            && let Err(error) = switching.await
+        {
             station.log.error("SwitchingFailed", &error);
         }
+        // Nothing, unless switching failed.
+        station.bring_back().await;
         let _ = timeout(LAST_CALLS, station.pc.displays().idle()).await;
         station.log.info("EngineStopped", "");
+        ended
     };
     // What still runs beside it then ends with the set of tasks.
-    LocalSet::new().run_until(work).await;
+    LocalSet::new().run_until(work).await
 }
 
 /// Runs `work`, and returns what it said if it panicked.

@@ -466,7 +466,7 @@ impl<P: Pc> Station<P> {
 
     /// Undoes what was left half way: the desktop first, the sound, then the
     /// TV. Nothing can interrupt it.
-    async fn bring_back(&self) {
+    pub async fn bring_back(&self) {
         let Some(Unfinished { play_screen, tv }) = self.unfinished.take() else {
             return;
         };

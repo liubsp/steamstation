@@ -1,14 +1,15 @@
 //! What SteamStation remembers. The names and nesting are those of
 //! `settings.json` since version 2.0.0. Either version discards a file it finds
-//! invalid, so this one takes every file 2.0.0 takes, and writes no other.
+//! invalid, so this one takes every file 2.0.0 writes, and writes none that
+//! 2.0.0 refuses.
 
 use super::sound_devices::{AudioDevice, same_id};
 use crate::protocol::Pins;
 use regex::Regex;
 use reqwest::Url;
-use serde::{Deserialize, Deserializer, Serialize};
-use serde_json::{Map, Number, Value};
-use std::{io, ops::RangeInclusive, sync::LazyLock};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use std::{io, sync::LazyLock};
 
 const SCHEMA_VERSION: u32 = 7;
 /// The one way to select the TV's input. Settings with another one, which only
@@ -26,20 +27,10 @@ pub struct Settings {
     pub displays: Displays,
     pub control: Control,
     pub input: Input,
-    #[serde(deserialize_with = "or_default")]
     pub audio: Audio,
     pub timings: Timings,
     #[serde(flatten)]
     unknown: Unknown,
-}
-
-/// Reads a property 2.0.0 also takes as null.
-pub(super) fn or_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
-where
-    D: Deserializer<'de>,
-    T: Default + Deserialize<'de>,
-{
-    Option::deserialize(deserializer).map(Option::unwrap_or_default)
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -64,15 +55,14 @@ pub struct Displays {
     pub pinned_refresh_rate: Option<u32>,
     pub pinned_hdr: Option<bool>,
     /// What the play screen offered when it could last be read.
-    #[serde(deserialize_with = "or_default")]
     pub known_modes: Vec<DisplayQuality>,
     pub known_hdr_supported: bool,
     #[serde(flatten)]
     unknown: Unknown,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DisplayQuality {
     pub width: u32,
     pub height: u32,
@@ -84,7 +74,6 @@ pub struct DisplayQuality {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Control {
-    #[serde(deserialize_with = "or_default")]
     pub base_url: String,
     pub allow_untrusted_certificate: bool,
     pub connection_verified: bool,
@@ -98,7 +87,6 @@ pub struct Control {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Input {
-    #[serde(deserialize_with = "or_default")]
     pub provider_id: String,
     pub remote_entity_id: Option<String>,
     pub remote_entity_name: Option<String>,
@@ -115,10 +103,8 @@ pub struct Input {
 #[serde(default, rename_all = "camelCase")]
 pub struct Audio {
     /// The outputs to use in Play mode, best first.
-    #[serde(deserialize_with = "or_default")]
     pub priority: Vec<AudioDevice>,
     /// Every output seen so far.
-    #[serde(deserialize_with = "or_default")]
     pub known: Vec<AudioDevice>,
     /// The output to go back to, while Play mode uses another.
     pub pending_restore_device_id: Option<String>,
@@ -282,9 +268,7 @@ impl Settings {
     /// Reads valid settings. Those of another version are refused as
     /// [`io::ErrorKind::Unsupported`].
     pub(super) fn from_json(json: &[u8]) -> io::Result<Self> {
-        // Editors on Windows may put a byte order mark first.
-        let json = json.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(json);
-        let mut document: Value = serde_json::from_slice(json)?;
+        let document: Value = serde_json::from_slice(json)?;
         if !document.is_object() {
             return Err(invalid("The selected snapshot must contain a JSON object."));
         }
@@ -303,7 +287,6 @@ impl Settings {
             }
             None => return Err(invalid("Settings schema version is invalid.")),
         }
-        unquote_numbers(&mut document);
         let settings: Self = serde_json::from_value(document)?;
         settings.validate()?;
         Ok(settings)
@@ -316,19 +299,6 @@ impl Settings {
 
     fn validate(&self) -> io::Result<()> {
         let (displays, input, timings) = (&self.displays, &self.input, &self.timings);
-        // Of the properties only 2.0.0 reads.
-        let number = |name: &str, range: RangeInclusive<i64>| {
-            timings
-                .unknown
-                .get(name)
-                .is_none_or(|value| value.as_i64().is_some_and(|number| range.contains(&number)))
-        };
-        let texts = |section: &Unknown, names: &[&str]| {
-            names
-                .iter()
-                .filter_map(|name| section.get(*name))
-                .all(|value| value.is_string() || value.is_null())
-        };
         let rules = [
             (
                 displays.pinned_width.is_some() == displays.pinned_height.is_some(),
@@ -373,51 +343,14 @@ impl Settings {
                     timings.power_off_stable_seconds,
                 ]
                 .iter()
-                .all(|seconds| *seconds <= 600)
-                    && number("hdmiNegotiationSeconds", 0..=600)
-                    && number("targetSettleSeconds", 0..=600)
-                    && number("desktopRestoreSeconds", 0..=600)
-                    && number("steamStartupTimeoutSeconds", 0..=600),
+                .all(|seconds| *seconds <= 600),
                 "Timing seconds must be between 0 and 600.",
             ),
             (
                 timings.ready_timeout_seconds > 0
                     && timings.power_off_timeout_seconds > 0
-                    && timings.power_off_retry_seconds > 0
-                    && number("steamStartupTimeoutSeconds", 1..=i64::MAX),
+                    && timings.power_off_retry_seconds > 0,
                 "Timeout and retry timings must be greater than zero.",
-            ),
-            (
-                number("steamMonitorPollMilliseconds", 100..=60_000),
-                "Steam polling must be between 100 and 60000 milliseconds.",
-            ),
-            (
-                number("steamExitConfirmations", 1..=20),
-                "Steam exit confirmations must be between 1 and 20.",
-            ),
-            (
-                texts(
-                    &displays.unknown,
-                    &[
-                        "desktopDisplayId",
-                        "importedDesktopTopologyHint",
-                        "importedTargetTopologyHint",
-                    ],
-                ) && texts(&self.control.unknown, &["providerId"])
-                    && texts(
-                        &input.unknown,
-                        &[
-                            "sourceEntityId",
-                            "sourceName",
-                            "remoteCommand",
-                            "scriptService",
-                        ],
-                    )
-                    && self
-                        .unknown
-                        .get("unknownImportedProperties")
-                        .is_none_or(|value| value.is_object() || value.is_null()),
-                "Settings hold a value of the wrong kind.",
             ),
         ];
         let broken: Vec<&str> = rules
@@ -428,22 +361,6 @@ impl Settings {
             Ok(())
         } else {
             Err(invalid(&broken.join(" ")))
-        }
-    }
-}
-
-/// 2.0.0 also took numbers in quotes.
-fn unquote_numbers(document: &mut Value) {
-    for (section, names) in [("displays", "pinned"), ("input", "tcl"), ("timings", "")] {
-        let Some(properties) = document.get_mut(section).and_then(Value::as_object_mut) else {
-            continue;
-        };
-        for (name, value) in properties {
-            if name.starts_with(names)
-                && let Some(number) = value.as_str().and_then(|it| it.parse::<Number>().ok())
-            {
-                *value = Value::Number(number);
-            }
         }
     }
 }

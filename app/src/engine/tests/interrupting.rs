@@ -116,6 +116,18 @@ fn stopping_takes_no_longer_than_the_app_waits() {
 }
 
 #[test]
+fn an_engine_that_fails_while_entering_brings_the_desktop_back() {
+    test(async {
+        let mut rig = with_sound().await;
+        rig.send(Command::EnterPlay);
+        rig.done("DPAD_CENTER").await;
+        rig.broken.set(true);
+        rig.end().await.expect_err("it failed");
+        assert_at_the_desk(&rig, "DPAD_CENTER");
+    });
+}
+
+#[test]
 fn choosing_the_desktop_at_any_step_of_entering_turns_back() {
     test(async {
         for step in STEPS {

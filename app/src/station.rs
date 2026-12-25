@@ -23,7 +23,7 @@ pub struct Trouble {
 pub struct Station {
     /// The last state the engine reported; `None` until the first.
     pub state: Option<State>,
-    /// Why the engine is not running, while it is not.
+    /// Why the engine has ended, if it has.
     pub down: Option<String>,
 }
 
@@ -37,7 +37,6 @@ impl Station {
             .state
             .as_ref()
             .is_some_and(|state| state.switching_to.is_some());
-        self.down = None;
         self.state = Some(state);
         let state = self.state.as_ref()?;
         let wanted = !first && state.notifications && state.switching_to.is_none();
@@ -47,10 +46,9 @@ impl Station {
             .filter(|now| wanted && (failed_again || before.as_ref() != Some(now)))
     }
 
-    /// Returns what to notify the user of, once until the engine runs again.
+    /// Returns what to notify the user of.
     pub fn engine_down(&mut self, reason: String) -> Option<Trouble> {
-        let notify =
-            self.down.is_none() && self.state.as_ref().is_none_or(|state| state.notifications);
+        let notify = self.state.as_ref().is_none_or(|state| state.notifications);
         // Whatever it was doing has ended with it.
         if let Some(state) = &mut self.state {
             state.switching_to = None;
@@ -169,18 +167,12 @@ mod tests {
     }
 
     #[test]
-    fn a_stopped_engine_outranks_what_it_last_said() {
+    fn a_failed_engine_outranks_what_it_last_said() {
         let mut station = Station::default();
         station.update(with(|state| state.switching_to = Some(Mode::Play)));
         assert_eq!(station.image(), TrayImage::Switching);
         assert!(station.engine_down("It stopped.".into()).is_some());
-        assert_eq!(station.engine_down("It stopped.".into()), None);
         assert_eq!(station.image(), TrayImage::Problem);
         assert_eq!(station.tooltip(), "SteamStation\nIt stopped.");
-        station.update(with(|state| state.mode = Mode::Play));
-        assert_eq!(
-            (station.image(), station.tooltip().as_str()),
-            (TrayImage::Play, "SteamStation\nPlay mode")
-        );
     }
 }

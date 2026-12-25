@@ -153,8 +153,8 @@ impl WindowState {
                 Some(activation) => NativeEvent::Launch(activation),
                 None => return true,
             },
-            // Signing out closes the engine's input when this process ends,
-            // but not before Windows starts ending processes itself.
+            // At the end of the session Windows may end this process before the
+            // engine has finished.
             WM_CLOSE => NativeEvent::Exit,
             WM_ENDSESSION if wparam.0 != 0 => NativeEvent::Exit,
             WM_SETTINGCHANGE => NativeEvent::SettingsChanged,
@@ -248,12 +248,6 @@ fn class_name() -> String {
     format!("SteamStationTray{}", instance_suffix())
 }
 
-/// Lets `process` bring windows to the front, as the engine does with Big
-/// Picture. Windows allows it only to a process the user is using.
-pub fn allow_foreground(process: u32) {
-    let _ = unsafe { AllowSetForegroundWindow(process) };
-}
-
 /// Hands this launch's request to the running app. An exit is waited for, so
 /// that an installer can replace the files afterwards. Returns false when the
 /// running app can't take requests: it is still starting, or already exiting.
@@ -264,7 +258,9 @@ pub fn forward(activation: Activation) -> Result<bool> {
     };
     let mut process = 0;
     unsafe { GetWindowThreadProcessId(hwnd, Some(&mut process)) };
-    allow_foreground(process);
+    // The running app shows its windows and Big Picture in front, which Windows
+    // allows only a program the user is using, or one that it names.
+    let _ = unsafe { AllowSetForegroundWindow(process) };
     let running = (activation == Activation::Exit)
         .then(|| unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, process) }.ok())
         .flatten();

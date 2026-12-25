@@ -18,11 +18,17 @@ use super::{
 };
 use crate::protocol::{Command, Mode, State, StatusLine};
 use room::{FakePc, Room, TV_SCREEN};
-use std::{cell::RefCell, fs, rc::Rc, sync::Arc, time::Duration};
+use std::{
+    cell::{Cell, RefCell},
+    fs,
+    rc::Rc,
+    sync::Arc,
+    time::Duration,
+};
 use tokio::{
     runtime::Builder,
     sync::mpsc::{UnboundedReceiver, unbounded_channel},
-    task::{JoinHandle, LocalSet, spawn_local},
+    task::{JoinError, JoinHandle, LocalSet, spawn_local},
     time::{Instant, sleep, timeout},
 };
 
@@ -58,8 +64,10 @@ struct Rig {
     pc: Rc<FakePc>,
     home_assistant: FakeHomeAssistant,
     waiting: Option<UnboundedReceiver<Command>>,
-    engine: Option<JoinHandle<()>>,
+    engine: Option<JoinHandle<Result<(), JoinError>>>,
     states: UnboundedReceiver<State>,
+    /// Makes the engine fail with its next state.
+    broken: Rc<Cell<bool>>,
     last: RefCell<Option<State>>,
 }
 
@@ -80,6 +88,7 @@ impl Rig {
             waiting: Some(waiting),
             engine: None,
             states: unbounded_channel().1,
+            broken: Rc::default(),
             last: RefCell::default(),
             home_assistant,
         };
@@ -106,7 +115,9 @@ impl Rig {
         let commands = self.waiting.take().expect("not started");
         let data = self.home_assistant.data();
         let log = Arc::new(Log::new(&data));
+        let broken = Rc::clone(&self.broken);
         let engine = station::run(Rc::clone(&self.pc), data, log, commands, move |state| {
+            assert!(!broken.get(), "a slip");
             let _ = report.send(state);
         });
         self.engine = Some(spawn_local(engine));
@@ -185,14 +196,19 @@ impl Rig {
         state
     }
 
-    /// Waits for the engine to end, and returns how long that took.
-    async fn ended(&mut self) -> Duration {
-        let start = Instant::now();
+    /// Waits for the engine to end, and returns how it did.
+    async fn end(&mut self) -> Result<(), JoinError> {
         let engine = self.engine.take().expect("it was started");
         let ended = timeout(LONG, engine).await;
         ended
             .unwrap_or_else(|_| panic!("never ended, but {:?}", self.room.done()))
-            .expect("no panic");
+            .expect("no panic")
+    }
+
+    /// Waits for the engine to end as wanted, and returns how long that took.
+    async fn ended(&mut self) -> Duration {
+        let start = Instant::now();
+        self.end().await.expect("no failure");
         start.elapsed()
     }
 

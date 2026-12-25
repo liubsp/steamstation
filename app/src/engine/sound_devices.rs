@@ -1,16 +1,12 @@
 //! The lists of sound devices the settings keep, and what Settings shows of
 //! them.
 
-use super::settings::or_default;
 use crate::protocol::SoundDevice;
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AudioDevice {
-    #[serde(deserialize_with = "or_default")]
     pub id: String,
-    #[serde(deserialize_with = "or_default")]
     pub name: String,
 }
 
