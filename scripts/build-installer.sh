@@ -34,7 +34,9 @@ if [ ! -e "$inno.nupkg" ]; then
 fi
 echo "d8c26fb531aef57848df16badd0b015bb3babe12d3c2c4fcb7334e429928f7ae  $inno.nupkg" | sha256sum -c -
 rm -rf "$inno"
-unzip -q "$inno.nupkg" -d "$inno"
+mkdir "$inno"
+# Windows' own tar reads zip files, and Git's shell may come without unzip.
+"$(cygpath -S)/tar.exe" -xf "$inno.nupkg" -C "$inno"
 # The options start with a dash because Git's shell would take a slash for a path.
 "$inno/tools/ISCC.exe" -Qp "-DVersion=$version" installer/SteamStation.iss
 ls artifacts/installer
