@@ -118,7 +118,7 @@ mod tests {
     use super::*;
 
     fn state() -> State {
-        serde_json::from_str(include_str!("../../tests/fixtures/state.json")).unwrap()
+        serde_json::from_str(include_str!("../tests/fixtures/state.json")).unwrap()
     }
 
     fn with(change: impl FnOnce(&mut State)) -> State {

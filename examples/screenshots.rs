@@ -3,7 +3,7 @@
 //! the command line:
 //!
 //! ```text
-//! cargo run --example screenshots -- ../docs/images
+//! cargo run --example screenshots -- docs/images
 //! ```
 //!
 //! They show the made-up station in `tests/fixtures/state.json`,
@@ -64,7 +64,7 @@ fn look() -> Look {
 }
 
 fn station() -> Station {
-    let state = include_str!("../../tests/fixtures/state.json");
+    let state = include_str!("../tests/fixtures/state.json");
     Station {
         state: Some(serde_json::from_str(state).expect("the fixture is a state")),
         down: None,

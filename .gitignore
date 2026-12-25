@@ -4,7 +4,7 @@
 settings.json
 *.dpapi
 logs/
-/app/target/
+/target/
 /.superpowers/
 /.local/
 /.tmp/

@@ -28,23 +28,19 @@ jobs:
       - name: Check that the tag names the version
         if: github.ref_type == 'tag'
         run: |
-          grep -qxF "version = \"${GITHUB_REF_NAME#v}\"" app/Cargo.toml || {
-            echo "::error::Tag $GITHUB_REF_NAME does not match the version in app/Cargo.toml"
+          grep -qxF "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml || {
+            echo "::error::Tag $GITHUB_REF_NAME does not match the version in Cargo.toml"
             exit 1
           }
 
       - name: Check the formatting
         run: cargo fmt --check
-        working-directory: app
       - name: Check licenses, bans, sources and advisories
         run: cargo deny --locked check
-        working-directory: app
       - name: Test
         run: cargo test --all-targets --locked
-        working-directory: app
       - name: Lint
         run: cargo clippy --all-targets --locked -- -D warnings
-        working-directory: app
 
       - name: Build the installer
         run: sh scripts/build-installer.sh

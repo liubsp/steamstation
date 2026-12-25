@@ -102,7 +102,7 @@ mod tests {
     use tempfile::TempDir;
 
     /// Written by version 2.0.0.
-    const RELEASED: &str = include_str!("../../../tests/fixtures/2.0.0-settings.json");
+    const RELEASED: &str = include_str!("../../tests/fixtures/2.0.0-settings.json");
 
     struct Saved {
         folder: TempDir,

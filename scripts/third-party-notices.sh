@@ -9,9 +9,9 @@ root=$(dirname "$0")/..
 crates=$(mktemp)
 trap 'rm -f "$crates"' EXIT
 
-manifest=$root/app/Cargo.toml
-cargo about generate --locked --fail -m "$manifest" -c "$root/app/about.toml" -o "$out" "$root/installer/notices.hbs"
-cargo about generate --locked -m "$manifest" -c "$root/app/about.toml" -o "$crates" "$root/installer/crates.hbs"
+manifest=$root/Cargo.toml
+cargo about generate --locked --fail -m "$manifest" -c "$root/about.toml" -o "$out" "$root/installer/notices.hbs"
+cargo about generate --locked -m "$manifest" -c "$root/about.toml" -o "$crates" "$root/installer/crates.hbs"
 
 tab=$(printf '\t')
 tr '\\' / <"$crates" | while IFS=$tab read -r crate manifest; do

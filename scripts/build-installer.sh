@@ -4,7 +4,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-version=$(sed -n 's/^version = "\(.*\)"$/\1/p' app/Cargo.toml | head -n 1)
+version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
 
 # Keeps the build machine's paths out of the app: source paths become relative to
 # the checkout, Cargo's home and rustup's home.
@@ -19,8 +19,8 @@ export CARGO_ENCODED_RUSTFLAGS="$flags"
 payload=artifacts/payload
 rm -rf "$payload" artifacts/installer
 mkdir -p "$payload"
-cargo build --release --locked --manifest-path app/Cargo.toml
-cp app/target/release/SteamStation.exe "$payload/"
+cargo build --release --locked
+cp target/release/SteamStation.exe "$payload/"
 if grep -aoF -m 5 -e "$(cygpath -w "$PWD")" -e "$home" "$payload/SteamStation.exe"; then
     echo "the app holds paths of the build machine" >&2
     exit 1

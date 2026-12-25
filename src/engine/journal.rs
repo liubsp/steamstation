@@ -196,7 +196,7 @@ mod tests {
     #[test]
     fn the_journal_of_2_0_0_is_read() {
         let (_folder, data, store) = store();
-        let released = include_bytes!("../../../tests/fixtures/2.0.0-transitions.json");
+        let released = include_bytes!("../../tests/fixtures/2.0.0-transitions.json");
         storage::replace(&data.journal(), released).expect("written");
         let journal = store.load().expect("readable");
         let play = journal.last(Mode::Play).expect("an entry");
