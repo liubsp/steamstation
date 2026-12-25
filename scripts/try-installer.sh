@@ -1,11 +1,13 @@
 #!/bin/sh
 # Installs, starts, updates and uninstalls SteamStation with the installer named
-# by the first argument, silently and for the user who runs it. Meant for a
-# machine without the app, such as a CI runner's; runs in Git's sh, which shows
-# the registry under /proc.
+# by the first argument, silently and for the user who runs it. With the
+# installer of an earlier version as the second argument, the update starts from
+# that version. Meant for a machine without the app, such as a CI runner's; runs
+# in Git's sh, which shows the registry under /proc.
 set -eu
 
 setup=$1
+previous=${2:-$1}
 folder=$(cygpath "$LOCALAPPDATA")/Programs/SteamStation
 shortcut=$(cygpath "$APPDATA")/Microsoft/Windows/"Start Menu"/Programs/SteamStation.lnk
 entry="/proc/registry/HKEY_CURRENT_USER/Software/Microsoft/Windows/CurrentVersion/Uninstall/{85CA7064-38DC-4E85-B818-E68565631F9E}_is1"
@@ -39,7 +41,7 @@ gone() {
 
 gone || fail "SteamStation is installed on this machine"
 
-"$setup" /VERYSILENT /SUPPRESSMSGBOXES
+"$previous" /VERYSILENT /SUPPRESSMSGBOXES
 for file in SteamStation.exe THIRD-PARTY-NOTICES.txt; do
     [ -s "$folder/$file" ] || fail "$file isn't installed"
 done
@@ -52,11 +54,10 @@ sleep 5
 runs SteamStation.exe || fail "the app doesn't stay open"
 
 echo old >"$folder/THIRD-PARTY-NOTICES.txt"
-# Version 2.0.0 had it.
-echo old >"$folder/SteamStation.Engine.exe"
 "$setup" /VERYSILENT /SUPPRESSMSGBOXES
 [ "$(cat "$folder/THIRD-PARTY-NOTICES.txt")" != old ] || fail "the update left an old file"
 [ ! -e "$folder/SteamStation.Engine.exe" ] || fail "the update left a program of 2.0.0"
+! runs SteamStation.Engine.exe || fail "a program of 2.0.0 still runs after the update"
 [ -e "$shortcut" ] || fail "the update removed the Start menu entry"
 await "the update doesn't start the app again" runs SteamStation.exe
 
