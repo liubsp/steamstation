@@ -244,7 +244,7 @@ mod tests {
         sync::Arc,
         thread,
     };
-    use tokio::time::advance;
+    use tokio::{net::TcpSocket, time::advance};
 
     fn connect(fake: &FakeHomeAssistant) -> HomeAssistant {
         HomeAssistant::new(&fake.settings().control, fake.tokens()).expect("an address")
@@ -323,10 +323,11 @@ mod tests {
         let error = connect(&fake).remotes().await.expect_err("no token");
         assert_eq!(error, "Authentication failed.");
 
-        // Nobody listens where a listener has just gone.
-        let free = TcpListener::bind("127.0.0.1:0").expect("a port");
-        let address = free.local_addr().expect("an address");
-        drop(free);
+        // Nobody listens on a port that is only taken.
+        let taken = TcpSocket::new_v4().expect("a socket");
+        let any = "127.0.0.1:0".parse().expect("an address");
+        taken.bind(any).expect("a port");
+        let address = taken.local_addr().expect("an address");
         let fake = FakeHomeAssistant::start(api(json!([]))).await;
         let mut control = fake.settings().control;
         control.base_url = format!("http://{address}");

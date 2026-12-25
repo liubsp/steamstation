@@ -92,9 +92,14 @@ impl FakeHomeAssistant {
         settings
     }
 
+    /// The folder with the token.
+    pub fn data(&self) -> DataFolder {
+        DataFolder::new(self.folder.path())
+    }
+
     /// A store that holds [`TOKEN`].
     pub fn tokens(&self) -> TokenStore {
-        TokenStore::new(&DataFolder::new(self.folder.path()))
+        TokenStore::new(&self.data())
     }
 
     /// Everything asked so far.
@@ -108,26 +113,27 @@ impl FakeHomeAssistant {
     }
 }
 
+/// Answers on one connection until the client closes it. A new one per request
+/// would use up the ports of this PC when the tests run a few times in a row.
 async fn serve(stream: TcpStream, answer: Answer, requests: Arc<Mutex<Vec<Request>>>) {
     let mut stream = BufReader::new(stream);
-    let Some(request) = read(&mut stream).await else {
-        return;
-    };
-    requests.lock().expect("the requests").push(request.clone());
-    let reply = answer.lock().expect("the answers")(&request);
-    let (status, header, body) = match reply {
-        Reply::Json(body) => (200, String::new(), body.to_string()),
-        Reply::Text(body) => (200, String::new(), body.to_owned()),
-        Reply::Status(status) => (status, String::new(), json!({}).to_string()),
-        Reply::Redirect(to) => (302, format!("Location: {to}\r\n"), String::new()),
-        Reply::Never => pending().await,
-    };
-    let reply = format!(
-        "HTTP/1.1 {status} Fake\r\n{header}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
-        body.len()
-    );
-    // The client may have given up.
-    let _ = stream.write_all(reply.as_bytes()).await;
+    while let Some(request) = read(&mut stream).await {
+        requests.lock().expect("the requests").push(request.clone());
+        let reply = answer.lock().expect("the answers")(&request);
+        let (status, header, body) = match reply {
+            Reply::Json(body) => (200, String::new(), body.to_string()),
+            Reply::Text(body) => (200, String::new(), body.to_owned()),
+            Reply::Status(status) => (status, String::new(), json!({}).to_string()),
+            Reply::Redirect(to) => (302, format!("Location: {to}\r\n"), String::new()),
+            Reply::Never => pending().await,
+        };
+        let reply = format!(
+            "HTTP/1.1 {status} Fake\r\n{header}Content-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        // The client may have given up.
+        let _ = stream.write_all(reply.as_bytes()).await;
+    }
 }
 
 async fn read(stream: &mut BufReader<TcpStream>) -> Option<Request> {
