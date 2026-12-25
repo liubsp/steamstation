@@ -1,7 +1,6 @@
 ; Built by scripts/build-installer.sh, which passes the version.
 #define Name "SteamStation"
 #define Program "SteamStation.exe"
-#define Engine "SteamStation.Engine.exe"
 #define RunKey "Software\Microsoft\Windows\CurrentVersion\Run"
 #define ApprovedKey "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
 
@@ -33,8 +32,11 @@ Name: "startup"; Description: "Start SteamStation when I sign in"; Flags: unchec
 
 [Files]
 Source: "..\artifacts\payload\{#Program}"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\artifacts\payload\{#Engine}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\artifacts\payload\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
+
+[InstallDelete]
+; Up to version 2.0.0 the switching was a program of its own.
+Type: files; Name: "{app}\SteamStation.Engine.exe"
 
 [Icons]
 Name: "{autoprograms}\{#Name}"; Filename: "{app}\{#Program}"
@@ -66,45 +68,11 @@ begin
   Result := Update;
 end;
 
-// Version 1 consisted of hundreds of other files. Its own uninstaller knows
-// them; it also turns off starting at sign-in, which is put back.
-function RemoveVersionOne(): Boolean;
-var
-  Uninstaller, Run: String;
-  Approved: AnsiString;
-  HasRun, HasApproved: Boolean;
-  Code, Waited: Integer;
-begin
-  Uninstaller := ExpandConstant('{app}\unins000.exe');
-  HasRun := RegQueryStringValue(HKCU, '{#RunKey}', '{#Name}', Run);
-  HasApproved := RegQueryBinaryValue(HKCU, '{#ApprovedKey}', '{#Name}', Approved);
-  // Its uninstaller ends the app too, but deletes at once, while Windows may
-  // still hold the files.
-  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM {#Program}', '', SW_HIDE, ewWaitUntilTerminated, Code);
-  Sleep(2000);
-  Result := Exec(Uninstaller, '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '', SW_HIDE, ewWaitUntilTerminated, Code);
-  // It finishes in a copy of itself and deletes the original last.
-  Waited := 0;
-  while FileExists(Uninstaller) and (Waited < 120) do
-  begin
-    Sleep(500);
-    Waited := Waited + 1;
-  end;
-  Result := Result and not FileExists(Uninstaller);
-  if HasRun then RegWriteStringValue(HKCU, '{#RunKey}', '{#Name}', Run);
-  if HasApproved then RegWriteBinaryValue(HKCU, '{#ApprovedKey}', '{#Name}', Approved);
-end;
-
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Code: Integer;
 begin
-  if FileExists(ExpandConstant('{app}\SteamStation.pri')) then
-  begin
-    if not RemoveVersionOne() then
-      Result := 'The earlier version could not be removed. Uninstall SteamStation in the Windows settings, then run this setup again. Your settings are kept.';
-  end
-  else if FileExists(ExpandConstant('{app}\{#Engine}')) then
+  if FileExists(ExpandConstant('{app}\{#Program}')) then
     Exec(ExpandConstant('{app}\{#Program}'), '--exit', '', SW_HIDE, ewWaitUntilTerminated, Code);
 end;
 

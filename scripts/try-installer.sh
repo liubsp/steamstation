@@ -40,21 +40,25 @@ gone() {
 gone || fail "SteamStation is installed on this machine"
 
 "$setup" /VERYSILENT /SUPPRESSMSGBOXES
-for file in SteamStation.exe SteamStation.Engine.exe THIRD-PARTY-NOTICES.txt; do
+for file in SteamStation.exe THIRD-PARTY-NOTICES.txt; do
     [ -s "$folder/$file" ] || fail "$file isn't installed"
 done
 [ -e "$shortcut" ] || fail "there is no Start menu entry"
 [ -e "$entry/DisplayVersion" ] || fail "SteamStation isn't among the installed apps"
 
 "$folder/SteamStation.exe" --tray &
-await "the app doesn't start its engine" runs SteamStation.Engine.exe
+await "the app doesn't start" runs SteamStation.exe
 sleep 5
 runs SteamStation.exe || fail "the app doesn't stay open"
 
 echo old >"$folder/THIRD-PARTY-NOTICES.txt"
+# Version 2.0.0 had it.
+echo old >"$folder/SteamStation.Engine.exe"
 "$setup" /VERYSILENT /SUPPRESSMSGBOXES
 [ "$(cat "$folder/THIRD-PARTY-NOTICES.txt")" != old ] || fail "the update left an old file"
-await "the update doesn't start the app again" runs SteamStation.Engine.exe
+[ ! -e "$folder/SteamStation.Engine.exe" ] || fail "the update left a program of 2.0.0"
+[ -e "$shortcut" ] || fail "the update removed the Start menu entry"
+await "the update doesn't start the app again" runs SteamStation.exe
 
 "$folder/unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES
 await "the uninstaller leaves something behind" gone
