@@ -2,6 +2,10 @@
 //! modules are the parts of its successor in this program, not used yet.
 
 pub mod diagnostics;
+#[cfg(test)]
+mod fake_home_assistant;
+pub mod health;
+pub mod home_assistant;
 pub mod journal;
 pub mod log;
 pub mod redact;
@@ -10,6 +14,7 @@ pub mod settings_store;
 pub mod sound_devices;
 pub mod storage;
 pub mod token;
+pub mod tv;
 
 use crate::protocol::{Command, State};
 use std::{
