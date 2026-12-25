@@ -1,7 +1,9 @@
 //! Runs the engine as a child process and carries the lines between. The
 //! modules are the parts of its successor in this program, not used yet.
 
+pub mod blocking;
 pub mod diagnostics;
+pub mod displays;
 #[cfg(test)]
 mod fake_home_assistant;
 pub mod health;
