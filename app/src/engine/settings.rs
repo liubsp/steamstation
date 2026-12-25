@@ -3,6 +3,7 @@
 //! invalid, so this one takes every file 2.0.0 takes, and writes no other.
 
 use super::sound_devices::{AudioDevice, same_id};
+use crate::protocol::Pins;
 use regex::Regex;
 use reqwest::Url;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -215,12 +216,38 @@ impl Default for Timings {
 }
 
 impl Displays {
+    /// The id of the play screen, once one is chosen on this PC.
+    #[must_use]
+    pub fn play_screen(&self) -> Option<&str> {
+        let id = self.target_display_id.as_deref();
+        id.filter(|id| !self.calibration_required && !id.trim().is_empty())
+    }
+
+    #[must_use]
+    pub fn pins(&self) -> Pins {
+        Pins {
+            width: self.pinned_width,
+            height: self.pinned_height,
+            rate: self.pinned_refresh_rate,
+            hdr: self.pinned_hdr,
+        }
+    }
+
     /// Remembers what the play screen offers, unless it could not be read.
     pub fn observe(&mut self, modes: &[DisplayQuality], hdr_supported: bool) {
         if !modes.is_empty() {
             self.known_modes = modes.to_vec();
             self.known_hdr_supported = hdr_supported;
         }
+    }
+}
+
+impl Input {
+    /// The remote of the TV, once one is chosen.
+    #[must_use]
+    pub fn remote(&self) -> Option<&str> {
+        let id = self.remote_entity_id.as_deref();
+        id.filter(|id| self.provider_id == TCL_GOOGLE_TV && !id.trim().is_empty())
     }
 }
 
@@ -238,6 +265,20 @@ impl Audio {
 }
 
 impl Settings {
+    /// Whether both reach the same TV and switch it the same way.
+    #[must_use]
+    pub fn same_tv(&self, other: &Self) -> bool {
+        let parts = |it: &Self| {
+            (
+                it.control.base_url.clone(),
+                it.control.power_entity_id.clone(),
+                it.input.remote().map(str::to_owned),
+                it.input.tcl_hdmi_number,
+            )
+        };
+        parts(self) == parts(other)
+    }
+
     /// Reads valid settings. Those of another version are refused as
     /// [`io::ErrorKind::Unsupported`].
     pub(super) fn from_json(json: &[u8]) -> io::Result<Self> {

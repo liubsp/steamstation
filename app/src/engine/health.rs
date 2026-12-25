@@ -6,6 +6,11 @@ use super::{
     token::TokenStore,
 };
 use reqwest::StatusCode;
+use std::time::Duration;
+use tokio::time::Instant;
+
+/// How long a result is recent enough not to ask again.
+const FRESH: Duration = Duration::from_secs(30);
 
 pub const UNREACHABLE: &str = "Home Assistant is unreachable";
 
@@ -43,6 +48,51 @@ impl Health {
             tv: TvState::Unknown,
             problem: Some(UNREACHABLE.to_owned()),
         }
+    }
+}
+
+/// What the checks so far say together.
+#[derive(Default)]
+pub struct Monitor {
+    /// What the last one found.
+    pub latest: Option<Health>,
+    checked: Option<Instant>,
+    failures: u32,
+    /// Why the TV can't be controlled, once that is certain.
+    pub problem: Option<String>,
+}
+
+impl Monitor {
+    #[must_use]
+    pub fn is_fresh(&self) -> bool {
+        self.checked.is_some_and(|at| at.elapsed() < FRESH)
+    }
+
+    /// Home Assistant may be out of reach for a moment, so that counts only
+    /// when the next check finds it too.
+    pub fn observe(&mut self, found: Health) {
+        let certain = found.link == Link::TokenRejected
+            || match &found.tv {
+                TvState::Missing => true,
+                TvState::Known(state) => state.eq_ignore_ascii_case("unavailable"),
+                TvState::Unknown => false,
+            };
+        if certain || found.problem.is_none() {
+            self.failures = 0;
+        } else {
+            self.failures += 1;
+        }
+        if self.failures != 1 {
+            self.problem.clone_from(&found.problem);
+        }
+        self.latest = Some(found);
+        self.checked = Some(Instant::now());
+    }
+
+    /// Without a finished setup there is nothing that could be wrong.
+    pub fn not_set_up(&mut self) {
+        self.failures = 0;
+        self.problem = None;
     }
 }
 

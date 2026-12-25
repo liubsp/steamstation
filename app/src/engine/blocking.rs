@@ -18,6 +18,7 @@ use std::{
 use tokio::{
     sync::Mutex,
     task::{JoinError, spawn_blocking},
+    time::timeout,
 };
 use windows::Win32::System::Com::{COINIT, CoInitializeEx, CoUninitialize};
 
@@ -96,14 +97,23 @@ impl error::Error for Error {
     }
 }
 
+/// How long a call that should be quick may take.
+const QUICK: Duration = Duration::from_secs(5);
+
+/// Gives up `work` that Windows does not answer in time.
+pub async fn quick<T>(work: impl Future<Output = Result<T>>) -> Result<T> {
+    let answer = timeout(QUICK, work).await;
+    answer.unwrap_or_else(|_| Err("Windows did not answer in time.".into()))
+}
+
 /// Runs `work` on another thread. Without an owner for the result it still
 /// runs to its end.
 pub async fn run<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
     spawn_blocking(work).await.unwrap_or_else(rethrow)
 }
 
-fn rethrow<T>(error: JoinError) -> T {
-    // Only a runtime that is ending cancels blocking work, and it polls
+pub fn rethrow<T>(error: JoinError) -> T {
+    // Only a runtime that is ending cancels work run this way, and it polls
     // nothing any more.
     panic::resume_unwind(error.into_panic())
 }
@@ -174,7 +184,7 @@ impl<R> Drop for Outcome<R> {
     }
 }
 
-fn panic_text(panic: &(dyn Any + Send)) -> &str {
+pub fn panic_text(panic: &(dyn Any + Send)) -> &str {
     let text = panic.downcast_ref::<String>().map(String::as_str);
     text.or_else(|| panic.downcast_ref::<&str>().copied())
         .unwrap_or("without a text")

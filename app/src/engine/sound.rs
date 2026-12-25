@@ -1,7 +1,7 @@
 //! The sound outputs of this PC, and the one Windows plays through.
 
 use super::{
-    blocking::{Com, Error, Exclusive, Result},
+    blocking::{Com, Error, Exclusive, Result, quick},
     log::Log,
     sound_devices::AudioDevice,
 };
@@ -37,7 +37,8 @@ pub trait Sound {
 }
 
 /// The outputs of this PC. Reading waits for a change that was given up too: a
-/// default read before it lands would be wrong a moment later.
+/// default read before it lands would be wrong a moment later. No switch waits
+/// long for a sound service that hangs.
 pub struct WindowsSound {
     calls: Exclusive<()>,
 }
@@ -54,16 +55,16 @@ impl WindowsSound {
 
 impl Sound for WindowsSound {
     async fn list(&self) -> Result<Vec<AudioDevice>> {
-        self.calls.run(|(), _| list()).await
+        quick(self.calls.run(|(), _| list())).await
     }
 
     async fn default_output(&self) -> Result<Option<String>> {
-        self.calls.run(|(), _| default_output()).await
+        quick(self.calls.run(|(), _| default_output())).await
     }
 
     async fn set_default(&self, id: &str) -> Result<()> {
         let id = HSTRING::from(id);
-        self.calls.run(move |(), _| set_default(&id)).await
+        quick(self.calls.run(move |(), _| set_default(&id))).await
     }
 }
 

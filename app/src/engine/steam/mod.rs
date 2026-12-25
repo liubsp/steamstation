@@ -159,9 +159,11 @@ impl<'a, S: Steam> BigPictureWatch<'a, S> {
     }
 }
 
-/// Waits until Big Picture, which is open or about to be, is closed.
+/// Waits until Big Picture is closed, once it has been open: Steam may take long
+/// to start.
 pub async fn until_closed(steam: &impl Steam) -> Result<()> {
-    let mut watch = BigPictureWatch::start(steam, true)?;
+    let mut watch = BigPictureWatch::start(steam, false)?;
+    // The first change is that it is open.
     while watch.changed().await {}
     Ok(())
 }
@@ -311,10 +313,12 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn waiting_for_the_end_of_a_session_listens_only_until_then() {
         let steam = FakeSteam::default();
-        steam.open.set(true);
         {
             let closed = until_closed(&steam);
             tokio::pin!(closed);
+            // It is not open yet.
+            assert!(timeout(RECONCILE * 3, &mut closed).await.is_err());
+            steam.set(true);
             assert!(timeout(RECONCILE * 3, &mut closed).await.is_err());
             steam.set(false);
             closed.await.expect("a subscription");

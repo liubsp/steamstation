@@ -73,8 +73,9 @@ impl SettingsStore {
         Ok(updated)
     }
 
-    pub fn export(&self, destination: &Path) -> io::Result<()> {
-        fs::write(destination, self.load()?.to_json()?)
+    /// The contents of a file to export.
+    pub fn export(&self) -> io::Result<Vec<u8>> {
+        self.load()?.to_json()
     }
 }
 
@@ -449,7 +450,7 @@ mod tests {
             })
             .expect("saved");
         let export = saved.folder.path().join("export.json");
-        saved.store.export(&export).expect("exported");
+        fs::write(&export, saved.store.export().expect("exported")).expect("the file");
 
         let imported = read_export(&export).expect("readable");
         assert!(!imported.general.monitor_steam_automatically);
