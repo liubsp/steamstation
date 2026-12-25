@@ -25,7 +25,9 @@ exported file.
 and brings Big Picture to the front. **Desktop** shows every other connected
 display and turns the TV off. With *Automatic switching* on, the mode follows
 Big Picture. With it off, a Play mode you started from the tray still ends when
-Big Picture closes.
+Big Picture closes. While SteamStation returns to the desktop because you chose
+it, and for 5 seconds after, it takes no notice of Big Picture opening: close
+and open it again, or choose Play mode.
 
 Choosing the other mode during a switch turns it back. If the TV is still
 turning off then, Play mode waits for that. When Play mode can't be
