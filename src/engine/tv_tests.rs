@@ -6,7 +6,7 @@ use super::{
     tv::{NotSetUp, PowerError, Tv},
     view::View,
 };
-use crate::protocol::{Check, CheckState};
+use crate::protocol::{Check, CheckState, Mode};
 use std::rc::Rc;
 use tokio::task::AbortHandle;
 
@@ -62,6 +62,15 @@ impl<P: Pc> Station<P> {
 
     pub fn test_power(self: &Rc<Self>, command: &str) {
         if self.must_wait() {
+            return;
+        }
+        if self.look(View::shown_mode) == Mode::Play {
+            self.show(|view| {
+                view.notify(
+                    false,
+                    "The test turns the TV off, and it is the only screen in use. Return to the desktop first.",
+                );
+            });
             return;
         }
         self.show(|view| {

@@ -10,7 +10,8 @@ Settings open on the first start. The Overview page lists what is left:
    of a display that is off are those it had when it was last on.
 2. **TV control**: enter the address of Home Assistant and a long-lived access
    token, choose the TV's remote and the HDMI port, then run both tests. A
-   successful switch counts as a test, too.
+   successful switch counts as a test, too. The power test turns the TV off
+   again, so it doesn't run while the TV is the only screen in use.
 3. **Sound** is optional: Play mode uses the first device of the list that is
    connected, and Desktop goes back to the one used before. HDMI devices can
    appear some seconds after the picture; SteamStation looks for them for 30

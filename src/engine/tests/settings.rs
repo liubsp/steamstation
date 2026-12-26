@@ -225,6 +225,28 @@ fn tests_and_switches_do_not_run_beside_each_other() {
 }
 
 #[test]
+fn the_power_test_never_turns_off_the_only_screen() {
+    test(async {
+        let mut rig = Rig::started().await;
+        rig.play().await;
+        let state = rig.change(Command::TestPower).await;
+        assert_eq!(
+            notice(&state),
+            (
+                false,
+                "The test turns the TV off, and it is the only screen in use. Return to the desktop first."
+            )
+        );
+        rig.after(Duration::from_secs(120)).await;
+        assert_eq!(rig.room.things().tv(), "on");
+
+        rig.send(Command::EnterDesktop);
+        rig.switched().await;
+        assert_eq!(rig.power_tested().await.tv.power.state, CheckState::Ok);
+    });
+}
+
+#[test]
 fn a_switch_takes_the_tv_over_from_a_running_test() {
     test(async {
         let mut rig = Rig::started().await;
