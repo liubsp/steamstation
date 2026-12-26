@@ -22,7 +22,6 @@ pub enum Command {
     AddSound { id: String },
     RemoveSound { id: String },
     MoveSound { id: String, by: i32 },
-    ForgetSound { id: String },
     SetConnection { url: String, allow_untrusted: bool },
     SetToken { token: String },
     RemoveToken,

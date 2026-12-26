@@ -158,7 +158,6 @@ fn sound_devices_are_ordered_added_and_removed() {
     sound.click(Role::Button, "Move up: Living Room TV (HDMI)");
     sound.click(Role::Button, "Remove: Wireless Headset");
     sound.click(Role::Button, "Add Desk Speakers");
-    sound.click(Role::Button, "Forget: Bedroom Soundbar");
     // The first is as far up as it goes.
     sound.click(Role::Button, "Move up: AV Receiver (HDMI)");
     let id = |id: &str| id.to_owned();
@@ -172,9 +171,6 @@ fn sound_devices_are_ordered_added_and_removed() {
         },
         Command::AddSound {
             id: id("sound-desk"),
-        },
-        Command::ForgetSound {
-            id: id("sound-old"),
         },
     ];
     assert_eq!(sent(&mut sound), expected);

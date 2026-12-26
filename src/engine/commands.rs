@@ -76,12 +76,6 @@ impl<P: Pc> Station<P> {
             Command::MoveSound { id, by } => self.edit_sound(|list, connected| {
                 sound_devices::move_by(list, connected, &id, by);
             })?,
-            Command::ForgetSound { id } => self.edit(|settings| {
-                settings
-                    .audio
-                    .known
-                    .retain(|device| !same_id(&device.id, &id));
-            })?,
             Command::SetConnection {
                 url,
                 allow_untrusted,

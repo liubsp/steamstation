@@ -68,14 +68,6 @@ pub fn show(ui: &mut Ui<'_>, context: &mut Context<'_>) {
             }
             ui.key(&device.id, |ui| {
                 components::row(ui, look, &device.name, connection(device), |ui| {
-                    // A connected device would only be listed again.
-                    if device.connected == Some(false)
-                        && tool(ui, IconName::Trash, "Forget", device, true)
-                    {
-                        context.send(Command::ForgetSound {
-                            id: device.id.clone(),
-                        });
-                    }
                     let add = ui.button("Add").icon(IconName::Plus).outline();
                     if add
                         .aria_label(format_args!("Add {}", device.name))
