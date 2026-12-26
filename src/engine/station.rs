@@ -6,6 +6,7 @@ use super::{
     health::{self, Health},
     journal::JournalStore,
     log::Log,
+    play_sound::Looking,
     settings::Settings,
     settings_store::SettingsStore,
     sound::{Sound, WindowsSound},
@@ -113,6 +114,11 @@ pub(super) struct Station<P> {
     pub requests: RefCell<Option<UnboundedSender<Request>>>,
     /// What an interrupted switch or test may have left half way.
     pub unfinished: RefCell<Option<Unfinished>>,
+    /// What looks for the sound output of the last switch.
+    pub looking: RefCell<Option<Looking>>,
+    /// Whether the output to go back to was saved by the switch that runs, and
+    /// the screens have not changed since.
+    pub new_way_back: Cell<bool>,
     /// Set from the request for Play mode, or from finding it, until it fails or
     /// is left.
     pub session: Cell<Option<Session>>,
@@ -175,6 +181,8 @@ pub(super) async fn run<P: Pc>(
         changed: Notify::new(),
         requests: RefCell::new(Some(sender)),
         unfinished: RefCell::default(),
+        looking: RefCell::default(),
+        new_way_back: Cell::default(),
         session: Cell::default(),
         by_hand: Cell::default(),
         following: watch::Sender::new(Following::Nothing),
@@ -312,7 +320,7 @@ impl<P: Pc> Station<P> {
 
     /// Takes up what the settings and the screens say, at the start or once the
     /// settings can be read again.
-    async fn prepare(&self) {
+    async fn prepare(self: &Rc<Self>) {
         self.read_settings();
         let (automatic, ready) = self.look(|view| {
             let automatic = view.settings.general.monitor_steam_automatically;
@@ -343,6 +351,10 @@ impl<P: Pc> Station<P> {
             self.session.set(Some(Session::ByHand));
         }
         self.update_following();
+        // The engine ended before the sound was back.
+        if self.look(View::shows_the_desktop) {
+            self.restore_sound().await;
+        }
     }
 
     /// Sends the state whenever it differs from the one sent last.
@@ -428,7 +440,7 @@ impl<P: Pc> Station<P> {
     }
 
     /// Reads everything again, and asks Home Assistant unless it just was.
-    pub async fn refresh_all(&self) {
+    pub async fn refresh_all(self: &Rc<Self>) {
         let health = async {
             if !self.look(|view| view.health.is_fresh()) {
                 self.check_health(REFRESH_LIMIT).await;
@@ -437,7 +449,7 @@ impl<P: Pc> Station<P> {
         tokio::join!(self.refresh_or_prepare(), health);
     }
 
-    async fn refresh_or_prepare(&self) {
+    async fn refresh_or_prepare(self: &Rc<Self>) {
         if self.unread.get() && !self.is_switching() {
             self.prepare().await;
         } else {

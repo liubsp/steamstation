@@ -6,7 +6,7 @@ use super::{
     home_assistant::HomeAssistant,
     settings::{self, TCL_GOOGLE_TV},
     settings_store,
-    sound_devices::{self, same_id},
+    sound_devices::{self, AudioDevice, same_id},
     station::{Done, Pc, Station},
 };
 use crate::protocol::{Check, CheckState, Command, Mode, Pins};
@@ -70,17 +70,18 @@ impl<P: Pc> Station<P> {
             }
             Command::EnableScreen => self.enable_screen(name),
             Command::AddSound { id } => self.add_sound(&id)?,
-            Command::RemoveSound { id } => {
-                self.edit(|settings| sound_devices::remove(&mut settings.audio.priority, &id))?;
-            }
-            Command::MoveSound { id, by } => {
-                self.edit(|settings| {
-                    sound_devices::move_by(&mut settings.audio.priority, &id, by);
-                })?;
-            }
-            Command::ForgetSound { id } => {
-                self.edit(|settings| sound_devices::remove(&mut settings.audio.known, &id))?;
-            }
+            Command::RemoveSound { id } => self.edit_sound(|list, connected| {
+                sound_devices::remove(list, connected, &id);
+            })?,
+            Command::MoveSound { id, by } => self.edit_sound(|list, connected| {
+                sound_devices::move_by(list, connected, &id, by);
+            })?,
+            Command::ForgetSound { id } => self.edit(|settings| {
+                settings
+                    .audio
+                    .known
+                    .retain(|device| !same_id(&device.id, &id));
+            })?,
             Command::SetConnection {
                 url,
                 allow_untrusted,
@@ -220,7 +221,7 @@ impl<P: Pc> Station<P> {
 
     fn add_sound(&self, id: &str) -> Done {
         let device = self.look(|view| {
-            let find = |list: &[sound_devices::AudioDevice]| {
+            let find = |list: &[AudioDevice]| {
                 let device = list.iter().find(|device| same_id(&device.id, id));
                 device.cloned()
             };
@@ -238,6 +239,14 @@ impl<P: Pc> Station<P> {
             }
             sound_devices::append(&mut settings.audio.priority, device);
         })?;
+        Ok(())
+    }
+
+    /// Changes the list for Play mode as it is shown, which depends on the
+    /// connected devices.
+    fn edit_sound(&self, change: impl FnOnce(&mut Vec<AudioDevice>, &[AudioDevice])) -> Done {
+        let connected = self.look(|view| view.sounds.clone().unwrap_or_default());
+        self.edit(|settings| change(&mut settings.audio.priority, &connected))?;
         Ok(())
     }
 
@@ -373,9 +382,10 @@ impl<P: Pc> Station<P> {
         };
         self.edit(|settings| {
             // Where to go back to belongs to this PC and this Play mode.
-            let way_back = settings.audio.pending_restore_device_id.take();
+            let way_back = settings.audio.way_back();
             *settings = import;
-            settings.audio.pending_restore_device_id = way_back;
+            settings.audio.observe(way_back.as_slice());
+            settings.audio.pending_restore_device_id = way_back.map(|device| device.id);
         })?;
         self.forget_tests();
         self.connection_changed();

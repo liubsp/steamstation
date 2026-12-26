@@ -106,7 +106,7 @@ pub struct Audio {
     pub priority: Vec<AudioDevice>,
     /// Every output seen so far.
     pub known: Vec<AudioDevice>,
-    /// The output to go back to, while Play mode uses another.
+    /// The output from before Play mode, until the sound is back there.
     pub pending_restore_device_id: Option<String>,
     #[serde(flatten)]
     unknown: Unknown,
@@ -238,6 +238,17 @@ impl Input {
 }
 
 impl Audio {
+    /// The output to go back to, with its name if that was ever seen.
+    #[must_use]
+    pub fn way_back(&self) -> Option<AudioDevice> {
+        let id = self.pending_restore_device_id.as_deref()?;
+        let known = self.known.iter().find(|device| same_id(&device.id, id));
+        Some(known.cloned().unwrap_or_else(|| AudioDevice {
+            id: id.to_owned(),
+            name: id.to_owned(),
+        }))
+    }
+
     /// Remembers the connected outputs under their present names, beside those
     /// that are not connected now.
     pub fn observe(&mut self, connected: &[AudioDevice]) {

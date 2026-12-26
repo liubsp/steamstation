@@ -101,10 +101,12 @@ impl Things {
     }
 }
 
+/// Ids that differ only after a `#` are of one name.
 pub fn device(id: &str) -> AudioDevice {
+    let name = id.split('#').next().expect("a first part");
     AudioDevice {
         id: id.to_owned(),
-        name: format!("The {id}"),
+        name: format!("The {name}"),
     }
 }
 
@@ -389,6 +391,9 @@ impl Sound for FakePc {
     }
 
     async fn set_default(&self, id: &str) -> Result<()> {
+        if !self.room.things().sounds.contains(&id) {
+            return Err("It is gone.".into());
+        }
         let saved = SettingsStore::new(&self.data).load().expect("the settings");
         let way_back = saved.audio.pending_restore_device_id;
         let step = match way_back {

@@ -43,6 +43,7 @@ first one's hidden window and ends.
   the running one, and what that left half way is brought back first.
   `tv_power` and `play_sound` are steps with more to them, and `tv_tests` are
   the tests in Settings.
+- `sound_devices` holds which saved sound device is which connected one.
 - `steam_watch` decides what Big Picture's opening and closing mean; `steam`
   finds its window from window events, with a slow check behind them. A change
   counts once it has held two seconds.
@@ -80,6 +81,22 @@ on if no other display could be turned on.
 A TV that was told to turn off may still say that it is on, and ignore being
 turned on. So turning it off always runs to its end, and entering Play mode
 waits for that.
+
+HDMI sound devices come and go for some seconds after a change of the screens,
+and Windows plays through others meanwhile. So in both directions a task beside
+the switch looks for the wanted device four times a second, for 30 seconds, and
+no switch or exit waits for more than its first look. It ends when the user seems
+to have chosen another device. Windows doesn't tell who moved the default, so
+that is a guess: a move counts as the user's if both devices were there for two
+seconds and it lasts for one. In doubt it was Windows, and the task goes on.
+Windows also gives one device several ids, and uses now this one and now that. A
+saved id that is not connected therefore stands for a connected device of the
+same name.
+
+The device to go back to is saved when Play mode begins, and read again right
+before the screens change, as a sleeping monitor may have woken meanwhile. It is
+forgotten once it is in use again or did not come back in time. If the engine
+ends before that, the next start on the desktop looks for it again.
 
 The play screen is known by the path of its monitor device, which is kept while
 it is disconnected. All other displays are the desktop, so they need no setting.

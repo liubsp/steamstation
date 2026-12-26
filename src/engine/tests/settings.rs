@@ -5,7 +5,7 @@ use crate::{
     engine::fake_home_assistant::{REMOTE, TOKEN},
     protocol::{Check, CheckState, Pins, Source, Step},
 };
-use room::DESK_SCREEN;
+use room::{DESK_SCREEN, device};
 use std::os::windows::fs::OpenOptionsExt;
 
 const FILE_SHARE_DELETE: u32 = 4;
@@ -358,8 +358,61 @@ fn a_sound_device_keeps_its_place_while_it_is_unplugged() {
         );
         let state = rig.change(Command::RemoveSound { id: id("headset") }).await;
         assert_eq!(shown(&state.sound.choices), [("headset", Some(false))]);
-        let state = rig.change(Command::ForgetSound { id: id("headset") }).await;
-        assert_eq!(shown(&state.sound.choices), []);
+    });
+}
+
+#[test]
+fn a_sound_device_with_several_ids_is_one_in_the_lists() {
+    test(async {
+        fn shown(list: &[crate::protocol::SoundDevice]) -> Vec<(&str, Option<bool>)> {
+            list.iter().map(|it| (&*it.name, it.connected)).collect()
+        }
+        let mut rig = Rig::new().await;
+        rig.edit(|settings| {
+            let list = |ids: &[&str]| ids.iter().map(|id| device(id)).collect();
+            settings.audio.priority = list(&["tv#1", "monitor#1", "tv#2", "onboard"]);
+            settings.audio.known = list(&[
+                "tv#1",
+                "tv#2",
+                "tv#3",
+                "monitor#1",
+                "monitor#2",
+                "old#1",
+                "old#2",
+            ]);
+        });
+        rig.room.things().sounds = vec!["onboard", "monitor#2", "dock"];
+        let state = rig.start().await;
+        let (tv, monitor) = (("The tv", Some(false)), ("The monitor", Some(true)));
+        let onboard = ("The onboard", Some(true));
+        assert_eq!(shown(&state.sound.priority), [tv, monitor, onboard]);
+        let more = [("The dock", Some(true)), ("The old", Some(false))];
+        assert_eq!(shown(&state.sound.choices), more);
+
+        let id = |state: &State, index: usize| state.sound.priority[index].id.clone();
+        let down = Command::MoveSound {
+            id: id(&state, 0),
+            by: 1,
+        };
+        let state = rig.change(down).await;
+        assert_eq!(shown(&state.sound.priority), [monitor, tv, onboard]);
+        let state = rig.change(Command::RemoveSound { id: id(&state, 1) }).await;
+        assert_eq!(shown(&state.sound.priority), [monitor, onboard]);
+        assert_eq!(shown(&state.sound.choices), [more[0], tv, more[1]]);
+        let add = Command::AddSound {
+            id: state.sound.choices[1].id.clone(),
+        };
+        let state = rig.change(add).await;
+        assert_eq!(shown(&state.sound.priority), [monitor, onboard, tv]);
+        assert_eq!(shown(&state.sound.choices), more);
+
+        // Two that are there at once are two.
+        rig.room.things().sounds = vec!["monitor#1", "monitor#2"];
+        let state = rig.change(Command::Refresh).await;
+        let onboard = ("The onboard", Some(false));
+        assert_eq!(shown(&state.sound.priority), [monitor, onboard, tv]);
+        assert_eq!(state.sound.choices[0].id, "monitor#2");
+        assert_eq!(shown(&state.sound.choices), [monitor, more[1]]);
     });
 }
 
@@ -387,6 +440,7 @@ fn exported_settings_come_back_with_the_screen_and_the_tests_open() {
         assert!(!fs::read_to_string(&file).expect("the file").contains(TOKEN));
 
         let address = rig.address();
+        rig.edit(|settings| settings.audio.known = vec![device("headset")]);
         rig.change(Command::SetConnection {
             url: "http://127.0.0.1:9".to_owned(),
             allow_untrusted: true,
@@ -419,7 +473,7 @@ fn exported_settings_come_back_with_the_screen_and_the_tests_open() {
         assert_eq!(state.screen.selected, None);
         assert_eq!(open(&state), [Step::Screen, Step::Power, Step::Input]);
         // It is not a setting.
-        assert_eq!(rig.way_back().as_deref(), Some("headset"));
+        assert_eq!(rig.saved().audio.way_back(), Some(device("headset")));
         let id = TV_SCREEN.to_owned();
         let state = rig.change(Command::SetScreen { id }).await;
         assert_eq!(state.screen.pins, pins(3840, 2160, 120, Some(true)));

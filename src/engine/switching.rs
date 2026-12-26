@@ -197,7 +197,7 @@ impl<P: Pc> Station<P> {
 
     /// Returns the request that replaced this one, if one did.
     async fn carry_out_request(
-        &self,
+        self: &Rc<Self>,
         Request { mode, opening }: Request,
         requests: &mut UnboundedReceiver<Request>,
     ) -> Option<Request> {
@@ -309,7 +309,7 @@ impl<P: Pc> Station<P> {
         self.report(message);
     }
 
-    async fn enter(&self, settings: &Settings) -> Result<Reached, Failure> {
+    async fn enter(self: &Rc<Self>, settings: &Settings) -> Result<Reached, Failure> {
         let tv = Tv::new(settings, self.tokens.clone())
             .map_err(|missing| Failure::Other(missing.to_string()))?;
         let tv = Rc::new(tv);
@@ -317,8 +317,9 @@ impl<P: Pc> Station<P> {
             Failure::Other("Select a play screen before enabling automatic switching.".to_owned())
         })?;
         let displays = self.pc.displays();
-        let sound_before = self.default_sound().await;
         self.wait_until_off().await;
+        let priority = &settings.audio.priority;
+        let sound_may_change = self.save_way_back(priority).await;
         self.report("Turning on the TV.");
         self.unfinished.replace(Some(Unfinished {
             play_screen: Some(play_screen.to_owned()),
@@ -330,6 +331,7 @@ impl<P: Pc> Station<P> {
         tv.select_input()
             .await
             .map_err(|error| Failure::Other(error.to_string()))?;
+        self.update_way_back().await;
         self.report("Switching to the play display.");
         displays.switch(Mode::Play, play_screen).await?;
         self.report("Checking display quality.");
@@ -337,8 +339,9 @@ impl<P: Pc> Station<P> {
             .apply_pins(play_screen, settings.displays.pins())
             .await?;
         self.remember_play_screen(play_screen).await;
-        let priority = &settings.audio.priority;
-        let sound = self.use_play_sound(priority, sound_before.as_deref()).await;
+        if sound_may_change {
+            self.use_play_sound(priority).await;
+        }
         self.report("Parking the pointer.");
         displays.park_pointer().await?;
         Ok(Reached {
@@ -350,8 +353,6 @@ impl<P: Pc> Station<P> {
                 if picture.hdr { "on" } else { "off" }
             ),
             used_tv: true,
-            sound_before,
-            sound,
         })
     }
 
@@ -376,11 +377,12 @@ impl<P: Pc> Station<P> {
         }
     }
 
-    async fn leave(&self, settings: &Settings) -> Result<Reached, Failure> {
+    async fn leave(self: &Rc<Self>, settings: &Settings) -> Result<Reached, Failure> {
         let play_screen = settings.displays.play_screen().ok_or_else(|| {
             Failure::Other("Select a play screen before using Return to desktop.".to_owned())
         })?;
         let tv = Tv::new(settings, self.tokens.clone()).ok().map(Rc::new);
+        self.stop_play_sound();
         self.report("Restoring the desktop display.");
         self.unfinished.replace(Some(Unfinished {
             play_screen: Some(play_screen.to_owned()),
@@ -412,41 +414,29 @@ impl<P: Pc> Station<P> {
         Ok(Reached {
             message: message.to_owned(),
             used_tv: tv.is_some(),
-            sound_before: None,
-            sound: None,
         })
     }
 
     /// Shows that the mode is reached. In Play mode, brings Big Picture to the
-    /// front before, and waits for better sound devices to appear.
+    /// front before.
     async fn settle(&self, mode: Mode, by_hand: bool, settings: &Settings, reached: Reached) {
         if reached.used_tv {
             self.proven(settings, mode == Mode::Play);
         }
         self.report(&reached.message);
-        let settled = async {
-            let in_front = mode == Mode::Desktop || self.pc.steam().bring_to_front().await;
-            let message = if in_front {
-                reached.message
-            } else {
-                "Play mode is ready, but Steam Big Picture could not be brought to the front."
-                    .to_owned()
-            };
-            self.show(|view| {
-                view.mode = mode;
-                view.switched(mode, message, None);
-            });
-            self.ended(by_hand, mode);
-            self.refresh().await;
+        let in_front = mode == Mode::Desktop || self.pc.steam().bring_to_front().await;
+        let message = if in_front {
+            reached.message
+        } else {
+            "Play mode is ready, but Steam Big Picture could not be brought to the front."
+                .to_owned()
         };
-        let late_sound = async {
-            if mode == Mode::Play {
-                let (before, sound) = (reached.sound_before, reached.sound);
-                self.await_better_sound(&settings.audio.priority, before.as_deref(), sound)
-                    .await;
-            }
-        };
-        tokio::join!(settled, late_sound);
+        self.show(|view| {
+            view.mode = mode;
+            view.switched(mode, message, None);
+        });
+        self.ended(by_hand, mode);
+        self.refresh().await;
     }
 
     /// A switch proves that everything it used works, unless that was changed
@@ -466,27 +456,33 @@ impl<P: Pc> Station<P> {
 
     /// Undoes what was left half way: the desktop first, the sound, then the
     /// TV. Nothing can interrupt it.
-    pub async fn bring_back(&self) {
+    pub async fn bring_back(self: &Rc<Self>) {
         let Some(Unfinished { play_screen, tv }) = self.unfinished.take() else {
             return;
         };
+        if play_screen.is_some() {
+            self.stop_play_sound();
+        }
         // The change that was given up has to end first, and the time for that
         // is not this one's.
         self.pc.displays().idle().await;
         let busy_with = Cell::new("the screens");
         let steps = caught(async {
             if let Some(play_screen) = play_screen {
+                busy_with.set("the sound");
+                self.update_way_back().await;
+                busy_with.set("the screens");
                 let desktop = self.pc.displays().switch(Mode::Desktop, &play_screen).await;
                 let failed = desktop.is_err_and(|error| {
                     self.log.error("DesktopRecoveryFailed", &error.in_full());
                     true
                 });
-                busy_with.set("the sound");
-                self.restore_sound().await;
-                // Without another screen the TV is all there is to see.
+                // Without another screen the TV is all there is to see and hear.
                 if failed && !self.has_another_screen(&play_screen).await {
                     return;
                 }
+                busy_with.set("the sound");
+                self.restore_sound().await;
             }
             busy_with.set("the TV, which still turns off by itself");
             if let Some(tv) = tv
@@ -516,8 +512,4 @@ impl<P: Pc> Station<P> {
 struct Reached {
     message: String,
     used_tv: bool,
-    /// The default sound output before Play mode.
-    sound_before: Option<String>,
-    /// The one Play mode chose, if any.
-    sound: Option<String>,
 }

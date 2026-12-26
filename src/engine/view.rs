@@ -155,6 +155,16 @@ impl View {
         }
     }
 
+    /// Whether a screen other than the play screen is known to be on.
+    pub fn shows_the_desktop(&self) -> bool {
+        let play_screen = self.settings.displays.play_screen();
+        self.screens_known
+            && play_screen.is_some_and(|play_screen| {
+                let mut screens = self.screens.iter();
+                screens.any(|screen| screen.active && !same_id(&screen.id, play_screen))
+            })
+    }
+
     /// What has to be chosen and proven to work before SteamStation may switch
     /// on its own.
     pub fn setup(&self) -> Vec<SetupStep> {
@@ -263,7 +273,7 @@ impl View {
         let saved = &self.settings.audio;
         let connected = self.sounds.as_deref();
         Sound {
-            priority: sound_devices::annotate(&saved.priority, connected),
+            priority: sound_devices::in_use(&saved.priority, connected),
             choices: sound_devices::choices(connected, &saved.known, &saved.priority),
             error: self.sound_error.clone(),
         }

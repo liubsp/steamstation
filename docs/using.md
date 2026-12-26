@@ -12,8 +12,14 @@ Settings open on the first start. The Overview page lists what is left:
    token, choose the TV's remote and the HDMI port, then run both tests. A
    successful switch counts as a test, too.
 3. **Sound** is optional: Play mode uses the first device of the list that is
-   connected. HDMI devices can appear some seconds after the picture;
-   SteamStation waits for them for up to 30 seconds.
+   connected, and Desktop goes back to the one used before. HDMI devices can
+   appear some seconds after the picture; SteamStation looks for them for 30
+   seconds after a switch. A device you choose in Windows meanwhile stays; if it
+   had only just been connected, choose it again. With an empty list SteamStation
+   leaves the sound alone, in Play mode and on the way back.
+
+   Windows may list a TV or monitor under several ids. SteamStation takes
+   devices of the same name for one, unless they are connected at the same time.
 
 Everything is saved as you change it, except the access token, which waits
 for **Store**. It is encrypted for your Windows account and appears in no
